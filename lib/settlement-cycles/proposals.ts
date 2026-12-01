@@ -50,7 +50,8 @@ export type BilateralProposalPreview={
    * a proposal, two votes, or the current available amount being zero.
    * This may exist even if the current proposal head later changes.
    */
-  completedSetoff:{amountMinor:string;appliedAt:string}|null;
+  completedSetoff:{amountMinor:string;appliedAt:string;origin?:"approved"|"automatic_zero"}|null;
+  pendingCashRequests:{id:string;initiatedBy:string;debtorId:string;creditorId:string;amountMinor:string;withinCycle:boolean}[];
   cashIntent:{
     id:string;initiatedBy:string;debtorId:string|null;
     creditorId:string|null;amountMinor:string;status:string;
@@ -68,7 +69,7 @@ export type BilateralProposalPreview={
 };
 export type BilateralProposalInput={
   partyAId:string;partyBId:string;expectedVersion:number;
-  expectedFingerprint:string;requestKey:string;flowOrigin?:"paired_cash";
+  expectedFingerprint:string;requestKey:string;flowOrigin?:"paired_cash"|"automatic_zero";
 };
 const selectCycle=`SELECT c.id,c.version,c.state,
   c.period_start::text AS "startDate",c.period_end::text AS "endDate",
@@ -277,8 +278,8 @@ export async function previewBilateralProposal(groupId:string,cycleId:string,
     const writable=await enabled(client,groupId);
     const version=await state(client,groupId,cycleId,low,high,false);
     const current=await currentProposal(client,groupId,cycleId,low,high);
-    const applied=await client.query<{amountMinor:string;appliedAt:Date}>(
-      `SELECT offset_minor::text AS "amountMinor",created_at AS "appliedAt"
+    const applied=await client.query<{amountMinor:string;appliedAt:Date;origin:"approved"|"automatic_zero"}>(
+      `SELECT offset_minor::text AS "amountMinor",created_at AS "appliedAt",origin
        FROM group_settlement_bilateral_applications
        WHERE group_id=$1 AND cycle_id=$2 AND party_low=$3 AND party_high=$4
        ORDER BY created_at DESC,id DESC LIMIT 1`,
@@ -297,6 +298,21 @@ export async function previewBilateralProposal(groupId:string,cycleId:string,
        ORDER BY (status='pending') DESC,created_at DESC,id DESC LIMIT 1`,
       [groupId,cycleId,low,high],
     );
+    const pendingCashRequests=await client.query<BilateralProposalPreview["pendingCashRequests"][number]>(`
+      SELECT s.id,s.initiated_by AS "initiatedBy",s.debtor_id AS "debtorId",
+        s.creditor_id AS "creditorId",s.amount_minor::text AS "amountMinor",
+        NOT EXISTS(SELECT 1 FROM settlement_allocations a
+          WHERE a.settlement_id=s.id AND NOT EXISTS(
+            SELECT 1 FROM group_settlement_cycle_snapshot_obligations src
+            WHERE src.group_id=$1 AND src.cycle_id=$2 AND src.obligation_id=a.obligation_id
+          )) AS "withinCycle"
+      FROM settlements s WHERE s.group_id=$1 AND s.status='pending'
+        AND ((s.debtor_id=$3 AND s.creditor_id=$4) OR (s.debtor_id=$4 AND s.creditor_id=$3))
+        AND EXISTS(SELECT 1 FROM settlement_allocations a
+          JOIN group_settlement_cycle_snapshot_obligations src ON src.obligation_id=a.obligation_id
+            AND src.group_id=a.group_id AND src.cycle_id=$2
+          WHERE a.settlement_id=s.id)
+      ORDER BY s.created_at,s.id`,[groupId,cycleId,low,high]);
     const live=await computed(client,groupId,cycleId,c,low,high,false);
     // Same authenticated repeatable-read snapshot as the noncash application.
     // Use the existing complete frozen original-source set, not a subset of
@@ -320,9 +336,10 @@ export async function previewBilateralProposal(groupId:string,cycleId:string,
       staleCurrent:current!==null&&current.sourceFingerprint!==live.fingerprint,
       completedSetoff:applied.rows[0]?{
         amountMinor:applied.rows[0].amountMinor,
-        appliedAt:applied.rows[0].appliedAt.toISOString(),
+        appliedAt:applied.rows[0].appliedAt.toISOString(),origin:applied.rows[0].origin,
       }:null,
       cashIntent:cashIntent.rows[0]??null,
+      pendingCashRequests:pendingCashRequests.rows,
       cashStatus:{
         paidMinor:paid.toString(),
         remainingMinor:(lowOwesHigh+highOwesLow).toString(),
@@ -345,7 +362,9 @@ export async function createBilateralProposal(groupId:string,cycleId:string,
      input.expectedVersion<0||!UUID.test(input.requestKey)||
      !SHA.test(input.expectedFingerprint))
     throw err(400,"Phiên bản, fingerprint hoặc mã yêu cầu không hợp lệ.");
-  if(actorId!==low&&actorId!==high)throw err(403,"Chỉ hai bên được lập đề xuất.");
+  const automatic=input.flowOrigin==="automatic_zero";
+  if(automatic&&!externalClient)throw err(403,"Chỉ hệ thống được tự động bù trừ.");
+  if(!automatic&&actorId!==low&&actorId!==high)throw err(403,"Chỉ hai bên được lập đề xuất.");
   const requestDigest=createHash("sha256").update(JSON.stringify([
     "bn002-request-v1",groupId,cycleId,low,high,input.expectedVersion,
     input.expectedFingerprint,
@@ -415,6 +434,8 @@ export async function createBilateralProposal(groupId:string,cycleId:string,
       if(!decisions.rowCount&&!expired)
         throw err(409,"Đề xuất cho số liệu này đã tồn tại.");
     }
+    if(automatic&&live.sources.some(s=>BigInt(s.pendingCashMinor)!==0n||BigInt(s.availableAfterMinor)!==0n))
+      throw err(409,"Chỉ tự động bù trừ khi không còn chênh lệch và không có tiền chờ.");
     if(!live.calculation.hasOffset||BigInt(live.calculation.offsetMinor)<=0n)
       throw err(409,"Hai người không có công nợ khả dụng để bù trừ.");
     const id=randomUUID(),next=version+1;
