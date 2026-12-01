@@ -431,7 +431,7 @@ export async function createBilateralProposal(groupId:string,cycleId:string,
       const expired=details.rows[0]?
         dbNow.rows[0].now.getTime()>=
           details.rows[0].created_at.getTime()+72*60*60*1000:false;
-      if(!decisions.rowCount&&!expired)
+      if(!automatic&&!decisions.rowCount&&!expired)
         throw err(409,"Đề xuất cho số liệu này đã tồn tại.");
     }
     if(automatic&&live.sources.some(s=>BigInt(s.pendingCashMinor)!==0n||BigInt(s.availableAfterMinor)!==0n))
