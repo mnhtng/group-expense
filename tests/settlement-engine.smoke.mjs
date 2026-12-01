@@ -74,7 +74,7 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     const made=await req('POST',cycles,{expectedScheduleVersion:1,requestKey:randomUUID(),startDate:date(-3),endDate:date(-1)},a);
     assert.equal(made.status,201,made.text);const cycleId=made.body.cycle.id;
     assert.equal((await req('POST',cycles+'/'+cycleId+'/review',{expectedVersion:1},a)).status,200);
-    for(const [payer,participant,amount]of [[a,b,'130000'],[b,a,'100000'],[a,third,'7000'],[third,a,'3000']]){
+    for(const [payer,participant,amount]of [[a,b,'130000'],[b,a,'100000'],[a,third,'7000'],[third,a,'3000'],[b,third,'5000'],[third,b,'5000']]){
       const bill=await req('POST',root+'/expenses',{title:'SC025 original bill',occurredOn:date(-2),payerId:payer.id,
         items:[{name:'Original source',quantity:1,unitPriceMinor:amount,participants:[participant.id]}]},payer);
       assert.equal(bill.status,201,bill.text);
@@ -219,6 +219,51 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     // confirmation. A <-> third has 7000 / 3000, so net cash is 4000.
     await owner.query('UPDATE settlement_cycle_engine_control SET emergency_paused=false');
     const pairCashUrl=cycles+'/'+cycleId+'/pair-cash';
+    // Exact reciprocal debts: no cash settlement may be fabricated.
+    // Both real participants sign, and only the second signature discharges
+    // both original obligations and completes their invoices.
+    const zeroUrl=proposals+'?partyAId='+encodeURIComponent(b.id)+'&partyBId='+encodeURIComponent(third.id);
+    const zeroBefore=await req('GET',zeroUrl,undefined,b);
+    assert.equal(zeroBefore.status,200,zeroBefore.text);
+    assert.equal(zeroBefore.body.calculation.offsetMinor,'5000');
+    assert.equal(zeroBefore.body.cashStatus.remainingMinor,'10000');
+    const zeroStart=await req('POST',pairCashUrl,{
+      action:'start',otherId:third.id,expectedVersion:zeroBefore.body.currentVersion,
+      expectedFingerprint:zeroBefore.body.fingerprint,requestKey:randomUUID()},b);
+    assert.equal(zeroStart.status,200,zeroStart.text);
+    assert.equal(zeroStart.body.amountMinor,'0');
+    assert.equal(zeroStart.body.state,'pending');
+    const zeroWaiting=await req('GET',zeroUrl,undefined,third);
+    assert.equal(zeroWaiting.status,200,zeroWaiting.text);
+    assert.equal(zeroWaiting.body.cashStatus.remainingMinor,'10000');
+    assert.equal(zeroWaiting.body.completedSetoff,null);
+    const zeroConfirmInput={action:'confirm',otherId:b.id,
+      expectedVersion:zeroWaiting.body.currentVersion,
+      expectedFingerprint:zeroWaiting.body.fingerprint,requestKey:randomUUID()};
+    const zeroConfirmed=await req('POST',pairCashUrl,zeroConfirmInput,third);
+    assert.equal(zeroConfirmed.status,200,zeroConfirmed.text);
+    assert.equal(zeroConfirmed.body.state,'confirmed');
+    assert.equal(zeroConfirmed.body.amountMinor,'0');
+    assert.ok(zeroConfirmed.body.applicationId);
+    assert.equal(zeroConfirmed.body.settlementId,null);
+    const zeroAfter=await req('GET',zeroUrl,undefined,b);
+    assert.equal(zeroAfter.status,200,zeroAfter.text);
+    assert.equal(zeroAfter.body.cashStatus.remainingMinor,'0');
+    assert.equal(zeroAfter.body.cashStatus.paidMinor,'0');
+    assert.equal(zeroAfter.body.completedSetoff.amountMinor,'5000');
+    const zeroInvoices=await owner.query(`
+      SELECT e.completed_at,bal.outstanding_minor::text AS remaining
+      FROM obligations o JOIN expenses e ON e.id=o.expense_id AND e.group_id=o.group_id
+      JOIN bn005_obligation_balances bal ON bal.obligation_id=o.id
+      WHERE o.group_id=$1 AND ((o.debtor_id=$2 AND o.creditor_id=$3)
+        OR (o.debtor_id=$3 AND o.creditor_id=$2))`,[groupId,b.id,third.id]);
+    assert.equal(zeroInvoices.rows.length,2);
+    assert.ok(zeroInvoices.rows.every(row=>row.completed_at&&row.remaining==='0'));
+    assert.equal((await completionRows()).rows.length,0,'other pair still owes money');
+    const zeroReplay=await req('POST',pairCashUrl,zeroConfirmInput,third);
+    assert.equal(zeroReplay.status,200,zeroReplay.text);
+    assert.equal(zeroReplay.body.alreadyProcessed,true);
+
     const pairPreviewUrl=proposals+'?partyAId='+encodeURIComponent(a.id)+
       '&partyBId='+encodeURIComponent(third.id);
     const initial=await req('GET',pairPreviewUrl,undefined,a);
