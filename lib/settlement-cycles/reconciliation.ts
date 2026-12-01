@@ -287,6 +287,15 @@ export async function readCycleProgress(groupId:string,cycleId:string,actorId:st
   WHERE src.group_id=$1 AND src.cycle_id=$2 AND s.status='pending'
   GROUP BY s.id
   UNION ALL
+  SELECT s.id::text,'cash',s.debtor_id,s.creditor_id,s.initiated_by,s.amount_minor::text
+  FROM group_settlement_cycle_repayments cr JOIN settlements s ON s.id=cr.settlement_id
+  WHERE cr.group_id=$1 AND cr.cycle_id=$2 AND s.status='pending'
+    AND NOT EXISTS (
+      SELECT 1 FROM group_settlement_cycle_snapshot_obligations src
+      JOIN settlement_allocations a ON a.obligation_id=src.obligation_id AND a.group_id=src.group_id
+      WHERE src.group_id=$1 AND src.cycle_id=$2 AND a.settlement_id=s.id
+    )
+  UNION ALL
   SELECT ci.id::text,'bilateral',ci.debtor_id,ci.creditor_id,ci.initiated_by,ci.amount_minor::text
   FROM group_settlement_bilateral_cash_intents ci
   WHERE ci.group_id=$1 AND ci.cycle_id=$2 AND ci.status='pending'
