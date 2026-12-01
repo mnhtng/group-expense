@@ -385,6 +385,39 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     assert.ok(reconcile.body.settlementCompletedAt||reconcile.body.report?.settlementCompletedAt,
       'member-facing reconciliation must expose the recognized completion');
     assert.deepEqual((await owner.query('SELECT to_jsonb(o)::text AS row FROM obligations o WHERE group_id=$1 ORDER BY id',[groupId])).rows,source);
+    // A subsequent historical cycle with only equal reciprocal obligations
+    // must be settled and completed during the snapshot lock itself.
+    const madeZero=await req('POST',cycles,{expectedScheduleVersion:1,requestKey:randomUUID(),
+      startDate:date(-6),endDate:date(-4)},a);
+    assert.equal(madeZero.status,201,madeZero.text);
+    const zeroCycle=madeZero.body.cycle.id;
+    assert.equal((await req('POST',cycles+'/'+zeroCycle+'/review',{expectedVersion:1},a)).status,200);
+    for(const [payer,participant] of [[b,third],[third,b]]){
+      const bill=await req('POST',root+'/expenses',{title:'SC033 zero lock',occurredOn:date(-5),payerId:payer.id,
+        items:[{name:'Equal original source',quantity:1,unitPriceMinor:'8000',participants:[participant.id]}]},payer);
+      assert.equal(bill.status,201,bill.text);
+    }
+    const zeroSnapshot=cycles+'/'+zeroCycle+'/snapshot';
+    const zeroSnap=await req('GET',zeroSnapshot,undefined,a);
+    assert.equal(zeroSnap.status,200,zeroSnap.text);
+    const lockZero=await req('POST',zeroSnapshot,{expectedVersion:2,
+      expectedFingerprint:zeroSnap.body.snapshot.fingerprint,requestKey:randomUUID()},a);
+    assert.equal(lockZero.status,200,lockZero.text);
+    const lockedZero=await owner.query(`
+      SELECT c.state,app.origin,app.offset_minor::text,co.origin AS completion
+      FROM group_settlement_cycles c
+      JOIN group_settlement_bilateral_applications app ON app.cycle_id=c.id
+      JOIN group_settlement_cycle_completions co ON co.cycle_id=c.id
+      WHERE c.id=$1`,[zeroCycle]);
+    assert.deepEqual(lockedZero.rows,[{state:'locked',origin:'automatic_zero',offset_minor:'8000',completion:'automatic'}]);
+    const zeroLockBalances=await owner.query(`
+      SELECT b.outstanding_minor::text,e.completed_at
+      FROM group_settlement_cycle_snapshot_obligations src
+      JOIN bn005_obligation_balances b ON b.obligation_id=src.obligation_id
+      JOIN expenses e ON e.id=src.expense_id WHERE src.cycle_id=$1`,[zeroCycle]);
+    assert.equal(zeroLockBalances.rows.length,2);
+    assert.ok(zeroLockBalances.rows.every(row=>row.outstanding_minor==='0'&&row.completed_at));
+    assert.equal((await req('POST',cycles+'/'+zeroCycle+'/automatic-zero',undefined,b)).body.applied,0);
     for(const[name,sql]of FINANCIAL_AUDIT_QUERIES)assert.equal((await owner.query(sql)).rows.length,0,name);
     assert.equal((await req('PATCH',activation,{
       enabled:false,expectedEnabled:true,expectedSettingsVersion:6},a)).status,200,
