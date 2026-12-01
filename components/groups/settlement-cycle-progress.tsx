@@ -55,7 +55,7 @@ export function SettlementCycleProgress({progress:p,base,userId,enabled,showActi
       {p.ready?<p className="app-caption">Đã đủ điều kiện đóng kỳ nhưng chưa có bản ghi hoàn tất. Cần kiểm tra cơ chế ghi nhận.</p>:
         blockers.length>0?<ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">{blockers.map(v=><li key={v}>{v}</li>)}</ul>:
         <p className="app-caption">Còn điều kiện đối soát chưa đạt. Cần kiểm tra tổng kết kỳ.</p>}
-      {!enabled&&<p className="app-caption">Quyết toán chưa mở cho nhóm.</p>}
+      <p className="app-caption">{enabled?"Quyết toán đã mở cho nhóm":"Quyết toán chưa mở cho nhóm"}</p>
     </div>}
     {p.pairs.length>0&&<details className="rounded-xl border p-3">
       <summary className="cursor-pointer text-sm font-semibold">Các cặp còn công nợ ({p.pairs.length})</summary>
