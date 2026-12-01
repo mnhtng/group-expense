@@ -54,12 +54,12 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     assert.equal(attestation.roleFingerprint,createHash('sha256').update(role).digest('hex'));
     assert.equal(attestation.financialEngineReady,false);
     const actors=[];
-    for(let i=0;i<3;i++){
+    for(let i=0;i<4;i++){
       const signup=await req('POST','/api/auth/sign-up/email',{
         name:'SC025 synthetic '+i,email:'sc025-'+randomUUID()+'@example.test',password:'local-only-password-12345'});
       assert.equal(signup.status,200,signup.text);actors.push({id:signup.body.user.id,cookie:signup.cookie});
     }
-    const [a,b,third]=actors;
+    const [a,b,third,fourth]=actors;
     await owner.query('INSERT INTO groups(id,owner_id,name) VALUES($1,$2,$3)',[groupId,a.id,'SC025 signed financial rollout']);
     for(const [actor,index]of actors.map((a,i)=>[a,i]))await owner.query(
       'INSERT INTO group_members(group_id,user_id,role) VALUES($1,$2,$3)',[groupId,actor.id,index===0?'owner':index===2?'admin':'member']);
@@ -74,7 +74,7 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     const made=await req('POST',cycles,{expectedScheduleVersion:1,requestKey:randomUUID(),startDate:date(-3),endDate:date(-1)},a);
     assert.equal(made.status,201,made.text);const cycleId=made.body.cycle.id;
     assert.equal((await req('POST',cycles+'/'+cycleId+'/review',{expectedVersion:1},a)).status,200);
-    for(const [payer,participant,amount]of [[a,b,'130000'],[b,a,'100000'],[a,third,'7000'],[third,a,'3000'],[b,third,'5000'],[third,b,'5000']]){
+    for(const [payer,participant,amount]of [[a,b,'130000'],[b,a,'100000'],[a,third,'7000'],[third,a,'3000'],[b,third,'5000'],[third,b,'5000'],[a,fourth,'6000']]){
       const bill=await req('POST',root+'/expenses',{title:'SC025 original bill',occurredOn:date(-2),payerId:payer.id,
         items:[{name:'Original source',quantity:1,unitPriceMinor:amount,participants:[participant.id]}]},payer);
       assert.equal(bill.status,201,bill.text);
@@ -219,33 +219,27 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     // confirmation. A <-> third has 7000 / 3000, so net cash is 4000.
     await owner.query('UPDATE settlement_cycle_engine_control SET emergency_paused=false');
     const pairCashUrl=cycles+'/'+cycleId+'/pair-cash';
-    // Exact reciprocal debts: no cash settlement may be fabricated.
-    // Both real participants sign, and only the second signature discharges
-    // both original obligations and completes their invoices.
+    // Opening a locked cycle invokes an authenticated POST. No approval
+    // is fabricated and no cash record is created for equal reciprocal debt.
     const zeroUrl=proposals+'?partyAId='+encodeURIComponent(b.id)+'&partyBId='+encodeURIComponent(third.id);
     const zeroBefore=await req('GET',zeroUrl,undefined,b);
     assert.equal(zeroBefore.status,200,zeroBefore.text);
     assert.equal(zeroBefore.body.calculation.offsetMinor,'5000');
     assert.equal(zeroBefore.body.cashStatus.remainingMinor,'10000');
-    const zeroStart=await req('POST',pairCashUrl,{
-      action:'start',otherId:third.id,expectedVersion:zeroBefore.body.currentVersion,
-      expectedFingerprint:zeroBefore.body.fingerprint,requestKey:randomUUID()},b);
-    assert.equal(zeroStart.status,200,zeroStart.text);
-    assert.equal(zeroStart.body.amountMinor,'0');
-    assert.equal(zeroStart.body.state,'pending');
-    const zeroWaiting=await req('GET',zeroUrl,undefined,third);
-    assert.equal(zeroWaiting.status,200,zeroWaiting.text);
-    assert.equal(zeroWaiting.body.cashStatus.remainingMinor,'10000');
-    assert.equal(zeroWaiting.body.completedSetoff,null);
-    const zeroConfirmInput={action:'confirm',otherId:b.id,
-      expectedVersion:zeroWaiting.body.currentVersion,
-      expectedFingerprint:zeroWaiting.body.fingerprint,requestKey:randomUUID()};
-    const zeroConfirmed=await req('POST',pairCashUrl,zeroConfirmInput,third);
-    assert.equal(zeroConfirmed.status,200,zeroConfirmed.text);
-    assert.equal(zeroConfirmed.body.state,'confirmed');
-    assert.equal(zeroConfirmed.body.amountMinor,'0');
-    assert.ok(zeroConfirmed.body.applicationId);
-    assert.equal(zeroConfirmed.body.settlementId,null);
+    const autoUrl=cycles+'/'+cycleId+'/automatic-zero';
+    assert.equal((await req('POST',autoUrl,undefined)).status,401);
+    const cashCountBefore=(await owner.query('SELECT count(*)::int AS n FROM settlements WHERE group_id=$1',[groupId])).rows[0].n;
+    const concurrent=await Promise.all([req('POST',autoUrl,undefined,a),req('POST',autoUrl,undefined,b)]);
+    for(const response of concurrent)assert.equal(response.status,200,response.text);
+    assert.equal(concurrent.reduce((n,response)=>n+response.body.applied,0),1);
+    assert.equal((await owner.query('SELECT count(*)::int AS n FROM settlements WHERE group_id=$1',[groupId])).rows[0].n,cashCountBefore);
+    const autoProof=await owner.query(`
+      SELECT app.origin,p.flow_origin,
+        (SELECT count(*)::int FROM group_settlement_bilateral_decision_events ev WHERE ev.proposal_id=p.id) AS approvals
+      FROM group_settlement_bilateral_applications app
+      JOIN group_settlement_bilateral_proposals p ON p.id=app.proposal_id
+      WHERE app.group_id=$1 AND app.origin='automatic_zero'`,[groupId]);
+    assert.deepEqual(autoProof.rows,[{origin:'automatic_zero',flow_origin:'automatic_zero',approvals:0}]);
     const zeroAfter=await req('GET',zeroUrl,undefined,b);
     assert.equal(zeroAfter.status,200,zeroAfter.text);
     assert.equal(zeroAfter.body.cashStatus.remainingMinor,'0');
@@ -260,9 +254,33 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     assert.equal(zeroInvoices.rows.length,2);
     assert.ok(zeroInvoices.rows.every(row=>row.completed_at&&row.remaining==='0'));
     assert.equal((await completionRows()).rows.length,0,'other pair still owes money');
-    const zeroReplay=await req('POST',pairCashUrl,zeroConfirmInput,third);
-    assert.equal(zeroReplay.status,200,zeroReplay.text);
-    assert.equal(zeroReplay.body.alreadyProcessed,true);
+    assert.equal(zeroAfter.body.completedSetoff.origin,'automatic_zero');
+    assert.equal((await req('POST',autoUrl,undefined,third)).body.applied,0);
+    // One-direction payment in the pair panel uses existing batch and
+    // settlement endpoints. First click does not discharge; second confirms.
+    const oneWayUrl=proposals+'?partyAId='+encodeURIComponent(a.id)+'&partyBId='+encodeURIComponent(fourth.id);
+    const oneWay=await req('GET',oneWayUrl,undefined,fourth);
+    assert.equal(oneWay.status,200,oneWay.text);
+    assert.equal(oneWay.body.calculation.offsetMinor,'0');
+    assert.equal(oneWay.body.cashStatus.remainingMinor,'6000');
+    const repayUrl=cycles+'/'+cycleId+'/repayments';
+    const available=await req('GET',repayUrl,undefined,fourth);
+    const onePair=available.body.pairs.find(p=>p.debtorId===fourth.id&&p.creditorId===a.id);
+    assert.equal(onePair.availableMinor,'6000');
+    const oneStart=await req('POST',repayUrl,{expectedCycleVersion:3,requestKey:randomUUID(),
+      debtorId:fourth.id,creditorId:a.id,expectedFingerprint:onePair.fingerprint},fourth);
+    assert.equal(oneStart.status,201,oneStart.text);
+    const onePending=await req('GET',oneWayUrl,undefined,a);
+    assert.equal(onePending.body.pendingCashRequests.length,1);
+    assert.equal(onePending.body.pendingCashRequests[0].id,oneStart.body.id);
+    assert.equal(onePending.body.cashStatus.remainingMinor,'6000');
+    assert.equal((await req('PATCH',root+'/settlements/'+oneStart.body.id,{action:'confirm'},fourth)).status,403);
+    assert.equal((await req('PATCH',root+'/settlements/'+oneStart.body.id,{action:'confirm'},a)).status,200);
+    const oneAfter=await req('GET',oneWayUrl,undefined,a);
+    assert.equal(oneAfter.body.cashStatus.remainingMinor,'0');
+    assert.equal(oneAfter.body.cashStatus.paidMinor,'6000');
+    assert.equal(oneAfter.body.completedSetoff,null);
+    assert.equal(oneAfter.body.pendingCashRequests.length,0);
 
     const pairPreviewUrl=proposals+'?partyAId='+encodeURIComponent(a.id)+
       '&partyBId='+encodeURIComponent(third.id);
