@@ -13,6 +13,63 @@ ALTER TABLE group_settlement_bilateral_applications
   ADD CONSTRAINT bn004_ordered_pair CHECK(party_low<party_high AND
     (origin='automatic_zero' OR applied_by IN(party_low,party_high)));
 
+-- Pending legacy zero intents are resolved by the system, not by pretending
+-- the triggering member was the other signer. No old nonzero intent is changed.
+ALTER TABLE group_settlement_bilateral_cash_intents
+  DROP CONSTRAINT group_settlement_bilateral_cash_intents_status_check,
+  ADD CONSTRAINT group_settlement_bilateral_cash_intents_status_check
+    CHECK(status IN ('pending','confirmed','rejected','cancelled','automatic_zero')),
+  DROP CONSTRAINT bn030_finalize_guard,
+  ADD CONSTRAINT bn030_finalize_guard CHECK(
+    (status='pending' AND resolved_by IS NULL AND resolved_at IS NULL
+      AND application_id IS NULL AND settlement_id IS NULL)
+    OR (status='confirmed' AND resolved_by IS NOT NULL AND resolved_at IS NOT NULL
+      AND resolved_by<>initiated_by AND resolved_by IN(party_low,party_high)
+      AND application_id IS NOT NULL AND (amount_minor=0 OR settlement_id IS NOT NULL))
+    OR (status IN('rejected','cancelled') AND resolved_by IS NOT NULL
+      AND resolved_at IS NOT NULL AND application_id IS NULL AND settlement_id IS NULL)
+    OR (status='automatic_zero' AND amount_minor=0 AND resolved_by IS NOT NULL
+      AND resolved_at IS NOT NULL AND application_id IS NOT NULL AND settlement_id IS NULL)
+  );
+
+CREATE OR REPLACE FUNCTION bn030_intent_immutable_guard() RETURNS trigger LANGUAGE plpgsql AS $bn030$
+BEGIN
+  IF TG_OP='DELETE' THEN RAISE EXCEPTION 'BN-030 cash intent history is immutable'; END IF;
+  IF OLD.status<>'pending'
+    OR NEW.status NOT IN('confirmed','rejected','cancelled','automatic_zero')
+    OR (to_jsonb(OLD)-'status'-'resolved_by'-'resolved_at'-'application_id'-'settlement_id')
+        <> (to_jsonb(NEW)-'status'-'resolved_by'-'resolved_at'-'application_id'-'settlement_id')
+    THEN RAISE EXCEPTION 'BN-030 invalid cash intent transition'; END IF;
+  IF NEW.status='confirmed' AND
+    (NEW.resolved_by=OLD.initiated_by OR NEW.application_id IS NULL)
+    THEN RAISE EXCEPTION 'BN-030 two signers and applied proof required'; END IF;
+  IF NEW.status='automatic_zero' AND (
+    OLD.amount_minor<>0 OR NEW.settlement_id IS NOT NULL OR NOT EXISTS(
+      SELECT 1 FROM group_settlement_bilateral_applications a
+      WHERE a.id=NEW.application_id AND a.group_id=NEW.group_id
+        AND a.cycle_id=NEW.cycle_id AND a.party_low=NEW.party_low
+        AND a.party_high=NEW.party_high AND a.origin='automatic_zero'
+        AND a.applied_by=NEW.resolved_by
+    )) THEN RAISE EXCEPTION 'SC033 invalid automatic intent resolution'; END IF;
+  RETURN NEW;
+END;$bn030$;
+
+CREATE FUNCTION sc033_resolve_zero_intent() RETURNS trigger LANGUAGE plpgsql AS $sc033$
+BEGIN
+  IF NEW.origin='automatic_zero' THEN
+    UPDATE group_settlement_bilateral_cash_intents
+    SET status='automatic_zero',resolved_by=NEW.applied_by,resolved_at=clock_timestamp(),
+        application_id=NEW.id
+    WHERE group_id=NEW.group_id AND cycle_id=NEW.cycle_id
+      AND party_low=NEW.party_low AND party_high=NEW.party_high
+      AND status='pending' AND amount_minor=0;
+  END IF;
+  RETURN NEW;
+END;$sc033$;
+CREATE TRIGGER sc033_zero_intent_resolution AFTER INSERT
+  ON group_settlement_bilateral_applications FOR EACH ROW
+  EXECUTE FUNCTION sc033_resolve_zero_intent();
+
 CREATE OR REPLACE FUNCTION bn002_guard_head() RETURNS trigger LANGUAGE plpgsql AS $bn002$
 DECLARE p record; a numeric; b numeric; max_offset numeric;
   src_count integer; alloc_count integer;
@@ -201,7 +258,7 @@ BEGIN
       SELECT 1 FROM group_settlement_bilateral_cash_intents ci
       WHERE ci.group_id=NEW.group_id AND ci.cycle_id=NEW.cycle_id
         AND ci.party_low=NEW.party_low AND ci.party_high=NEW.party_high
-        AND ci.status='pending'
+        AND ci.status='pending' AND ci.amount_minor<>0
     ) OR EXISTS(
       SELECT 1 FROM sc009_dispute_states d
       JOIN group_settlement_bilateral_sources s ON s.obligation_id=d.obligation_id
@@ -210,6 +267,12 @@ BEGIN
     ) OR EXISTS(
       SELECT 1 FROM group_settlement_bilateral_decision_events
       WHERE proposal_id=p.id
+    ) OR EXISTS(
+      SELECT 1 FROM group_settlement_bilateral_proposals oldp
+      JOIN group_settlement_bilateral_decision_events ev ON ev.proposal_id=oldp.id
+      WHERE oldp.group_id=NEW.group_id AND oldp.cycle_id=NEW.cycle_id
+        AND oldp.party_low=NEW.party_low AND oldp.party_high=NEW.party_high
+        AND oldp.version=p.version-1 AND ev.event_type IN ('reject','revoke')
     ) THEN RAISE EXCEPTION 'SC033 automatic zero setoff is not eligible'; END IF;
   ELSE
   SELECT count(DISTINCT actor_id)::int INTO valid_count
