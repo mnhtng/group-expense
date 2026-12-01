@@ -5,6 +5,8 @@ import {getMemberRole,getGroupDetails,listMembers} from "@/lib/groups/service";
 import {getSettlementSettings} from "@/lib/settlement-cycles/settings";
 import {getSettlementCycleById} from "@/lib/settlement-cycles/lifecycle";
 import {readCycleSources} from "@/lib/settlement-cycles/ui-read";
+import {readCycleProgress} from "@/lib/settlement-cycles/reconciliation";
+import {SettlementCycleProgress} from "@/components/groups/settlement-cycle-progress";
 import {formatDateDMY,formatDateTimeDMY} from "@/lib/date-format";
 import {addCalendarDays} from "@/lib/settlement-cycles/calendar";
 import {SettlementSnapshotPanel} from "@/components/groups/settlement-snapshot-panel";
@@ -25,6 +27,8 @@ export default async function CycleDetailPage({params,searchParams}:{
   if(!group||!selected)notFound();
   const locked=selected.state==="locked",base=`/groups/${groupId}/cycles/${cycleId}`;
   const source=locked&&["overview","sources","check"].includes(view)?await readCycleSources(groupId,selected,user.id,page):null;
+  const progress=locked&&!selected.settlementCompletedAt&&["overview","settle"].includes(view)
+    ?await readCycleProgress(groupId,cycleId,user.id).catch(()=>null):null;
   const people=members.filter(x=>x.id!==user.id).map(x=>({id:x.id,name:x.name}));
   const me=members.find(x=>x.id===user.id)?.name??"Bạn";
   const mode=q.mode==="cash"?"cash":"bilateral";
@@ -46,9 +50,9 @@ export default async function CycleDetailPage({params,searchParams}:{
           </p>
           <ActionLink href={base+"?view=check"}>Xem tổng kết kỳ</ActionLink>
         </section>}
-        <section className="app-panel space-y-2"><p className="text-muted-foreground">Còn nợ trong kỳ</p>
+        {progress?<SettlementCycleProgress progress={progress} base={base} userId={user.id} enabled={settings.effectiveEnabled}/>:<section className="app-panel space-y-2"><p className="text-muted-foreground">Còn nợ trong kỳ</p>
           <p className="app-money">{new Intl.NumberFormat("vi-VN").format(BigInt(source.totals.outstandingMinor))} ₫</p>
-          <p className="app-caption">{settings.effectiveEnabled?"Quyết toán đã mở cho nhóm":"Quyết toán chưa mở cho nhóm"}</p></section>
+          <p className="app-caption">{settings.effectiveEnabled?"Quyết toán đã mở cho nhóm":"Quyết toán chưa mở cho nhóm"}</p>{!selected.settlementCompletedAt&&<p className="app-caption">Chưa tải được chi tiết tiến độ. Hãy tải lại trang.</p>}</section>}
         <GroupedList>
           {!selected.settlementCompletedAt&&
             <NavigationRow href={base+"?view=settle"} title="Trả nợ" icon="wallet"/>}
@@ -84,6 +88,7 @@ export default async function CycleDetailPage({params,searchParams}:{
         <ActionLink href={base+"?view=check"}>Xem tổng kết kỳ</ActionLink>
       </section>}
     {locked&&view==="settle"&&!selected.settlementCompletedAt&&<>
+      {progress?<SettlementCycleProgress progress={progress} base={base} userId={user.id} enabled={settings.effectiveEnabled} showAction={false}/>:<p className="app-caption">Chưa tải được chi tiết tiến độ. Hãy tải lại trang.</p>}
       <SegmentedNav label="Cách trả nợ" items={[{href:base+"?view=settle",label:"Bù nợ",active:mode==="bilateral"},{href:base+"?view=settle&mode=cash",label:"Trả tiền",active:mode==="cash"}]}/>
       <SettlementCycleFinancePanel groupId={groupId} cycleId={cycleId} currentUserId={user.id} currentUserName={me} counterparts={people}
         requestedEnabled={settings.requestedEnabled} bilateralEnabled={settings.requestedBilateralNetting} financialEngineEnabled={settings.effectiveEnabled} mode={mode}/>
