@@ -119,10 +119,10 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
   const completed=proposal.completedSetoff;
   const netDebtor=p.debtorId;
   const netCreditor=p.creditorId;
-  const myAction=p.zeroNetOffset?"Xác nhận bù trừ":!netDebtor?"Xác nhận đã đối soát":
+  const myAction=!netDebtor?"Xác nhận bù trừ":
     netDebtor===me?"Đã chuyển tiền":"Đã nhận tiền";
   const canStart=!completed&&!pending&&p.canOffset&&!p.zeroNetOffset&&BigInt(p.pendingMinor)===0n&&proposal.writable&&!proposal.staleCurrent;
-  const canConfirm=!completed&&pending&&!initiatedByMe&&
+  const canConfirm=!completed&&pending&&!initiatedByMe&&intent?.amountMinor!=="0"&&
     !proposal.staleCurrent&&proposal.writable;
   return <div className="space-y-3 border-t pt-3">
     {completed&&<p className="text-sm font-semibold">
@@ -179,7 +179,7 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
         </div>}
     </div>)}
     {pending&&<p className="text-sm text-muted-foreground" role="status">
-      {intent?.amountMinor==="0"?(initiatedByMe?"Bạn đã xác nhận bù trừ · Chờ "+member.name+" xác nhận":member.name+" đã xác nhận bù trừ · Bạn kiểm tra và xác nhận"):
+      {intent?.amountMinor==="0"?"Bù trừ 0đ đang được hệ thống kiểm tra tự động":
       initiatedByMe
         ?"Đã báo "+(netDebtor===me?"chuyển tiền":netCreditor===me?"nhận tiền":"đối soát")+
           " · Chờ "+member.name+" xác nhận"
@@ -298,11 +298,11 @@ function BilateralPairList({groupId,cycleId,me,counterparts,people,enabled}:{
           </span>}
           {!s.hasCompletedSetoff&&s.canOffset&&
             <span className="block text-base font-semibold tabular-nums">
-              {preview.cashIntent?.status==="pending"?"Chờ xác nhận":
+              {preview.cashIntent?.status==="pending"&&preview.cashIntent.amountMinor!=="0"?"Chờ xác nhận":
                s.zeroNetOffset?"Bù trừ hết · Tự động đối soát":
                "Cần chuyển "+money(s.residualMinor)}
             </span>}
-          {!s.hasCompletedSetoff&&!s.canOffset&&<span className="block text-sm font-semibold tabular-nums">{s.pairSettled?s.hasCashHistory?"Đã trả "+money(s.cashPaidMinor):"Không còn công nợ":s.oneWay?"Nợ một chiều · "+money(s.remainingDueMinor):"Còn nợ · "+money(s.remainingDueMinor)}</span>}
+          {!s.hasCompletedSetoff&&!s.canOffset&&<span className={"block text-sm font-semibold tabular-nums "+(s.pairSettled?"text-emerald-700 dark:text-emerald-300":"")}>{s.pairSettled?s.hasCashHistory?"Đã trả "+money(s.cashPaidMinor):"Không còn công nợ":s.oneWay?"Nợ một chiều · "+money(s.remainingDueMinor):"Còn nợ · "+money(s.remainingDueMinor)}</span>}
           {!s.hasCompletedSetoff&&s.debtorId&&s.creditorId&&<span className="block text-sm text-muted-foreground">
             Còn {name(s.debtorId)} trả {name(s.creditorId)} · {money(s.residualMinor)}
           </span>}
@@ -317,7 +317,7 @@ function BilateralPairList({groupId,cycleId,me,counterparts,people,enabled}:{
             {money(s.pendingMinor)} đang chờ
           </span>}
           <span className="block text-xs font-medium text-primary">
-            {open?"Thu gọn":s.hasCompletedSetoff?"Xem chi tiết":"Xem khoản trả"}
+            {open?"Thu gọn":s.hasCompletedSetoff||s.pairSettled?"Xem chi tiết":"Xem khoản trả"}
           </span>
         </button>
         {open&&<div id={"bilateral-pair-"+other}>
