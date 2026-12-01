@@ -68,7 +68,9 @@ test("equal reciprocal debt requires a real noncash offset even though net cash 
   assert.equal(p.hasCompletedSetoff,false);
   assert.equal(p.debtorId,null);
   assert.match(view,/Xác nhận bù trừ/);
-  assert.match(view,/Trả\/nhận tiền một chiều/);
+  assert.match(view,/runOneWay\("start"\)/);
+  assert.match(view,/runOneWay\("confirm",request.id\)/);
+  assert.match(view,/!p.zeroNetOffset/);
 });
 test("applied noncash proof stays visible with zero newly available offset and no proposal head",()=>{
   const x=pair("Dang","Tung","145334","0");
