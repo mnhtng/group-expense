@@ -186,6 +186,7 @@ export async function decideBilateralProposal(groupId:string,cycleId:string,
     const p=await selectProposal(client,groupId,cycleId,proposalId,false);
     // Only the pair-cash orchestrator can sign its internal consent events.
     // Legacy decision routes must not bypass the money acknowledgement.
+    if(p.flowOrigin==="automatic_zero")throw error(409,"Bút toán tự động không nhận xác nhận thủ công.");
     if(p.flowOrigin==="paired_cash"&&!externalClient)
       throw error(409,"Khoản trả chỉ được xác nhận tại màn thanh toán.");
     if(actorId!==p.partyLow&&actorId!==p.partyHigh)

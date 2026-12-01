@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID,createHash} from 'node:crypto';
 import {spawn,spawnSync} from 'node:child_process';
 import {once} from 'node:events';
+import {setTimeout as sleep} from 'node:timers/promises';
 import pg from 'pg';
 import {buildRuntimeGrantSql} from '../db/rr004-runtime-policy.mjs';
 import {FINANCIAL_AUDIT_QUERIES} from '../db/sc007-audit-queries.mjs';
@@ -12,7 +13,7 @@ import {fixtureDatabaseUrl} from '../db/rr004-local-runtime.mjs';
 const base='postgresql://test:test@localhost:5432/group_expense';
 const origin='http://localhost:3103';
 test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emergency pause/retry and residual CASH',
- {timeout:90000},async()=>{
+ {timeout:240000},async()=>{
   assert.equal(process.env.CI,'true');assert.equal(process.env.DATABASE_URL,base);
   const adminUrl=fixtureDatabaseUrl(process.env);
   const admin=new pg.Pool({connectionString:adminUrl,max:1});
@@ -26,7 +27,7 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     const response=await fetch(new URL(path,origin),{method,headers,redirect:'manual',
       ...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(15000)});
     const text=await response.text();let json;try{json=JSON.parse(text)}catch{}
-    return {status:response.status,body:json,text,cookie:response.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ')};
+    return {status:response.status,body:json,text,headers:response.headers,cookie:response.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ')};
   };
   const date=days=>new Date(Date.now()+days*86400000).toISOString().slice(0,10);
   try{
@@ -54,12 +55,24 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     assert.equal(attestation.roleFingerprint,createHash('sha256').update(role).digest('hex'));
     assert.equal(attestation.financialEngineReady,false);
     const actors=[];
-    for(let i=0;i<3;i++){
-      const signup=await req('POST','/api/auth/sign-up/email',{
-        name:'SC025 synthetic '+i,email:'sc025-'+randomUUID()+'@example.test',password:'local-only-password-12345'});
-      assert.equal(signup.status,200,signup.text);actors.push({id:signup.body.user.id,cookie:signup.cookie});
+    for(let i=0;i<4;i++){
+      const payload={name:'SC025 synthetic '+i,email:'sc025-'+randomUUID()+'@example.test',password:'local-only-password-12345'};
+      let signup;
+      // Respect the real Better Auth signup limit for four test actors from
+      // one loopback IP. Never disable rate limiting or spoof client identity.
+      for(let attempt=0;attempt<6;attempt++){
+        signup=await req('POST','/api/auth/sign-up/email',payload);
+        if(signup.status!==429||attempt===5)break;
+        const cooldown=signup.headers.get('x-retry-after')??signup.headers.get('retry-after')??'10';
+        const seconds=Number(cooldown);
+        await sleep(Number.isFinite(seconds)&&seconds>=0
+          ?Math.min(31000,Math.max(11000,Math.ceil(seconds*1000)+1000)):11000);
+      }
+      assert.equal(signup.status,200,signup.text);
+      assert.ok(signup.cookie.includes('session_token'));
+      actors.push({id:signup.body.user.id,cookie:signup.cookie});
     }
-    const [a,b,third]=actors;
+    const [a,b,third,fourth]=actors;
     await owner.query('INSERT INTO groups(id,owner_id,name) VALUES($1,$2,$3)',[groupId,a.id,'SC025 signed financial rollout']);
     for(const [actor,index]of actors.map((a,i)=>[a,i]))await owner.query(
       'INSERT INTO group_members(group_id,user_id,role) VALUES($1,$2,$3)',[groupId,actor.id,index===0?'owner':index===2?'admin':'member']);
@@ -74,7 +87,7 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     const made=await req('POST',cycles,{expectedScheduleVersion:1,requestKey:randomUUID(),startDate:date(-3),endDate:date(-1)},a);
     assert.equal(made.status,201,made.text);const cycleId=made.body.cycle.id;
     assert.equal((await req('POST',cycles+'/'+cycleId+'/review',{expectedVersion:1},a)).status,200);
-    for(const [payer,participant,amount]of [[a,b,'130000'],[b,a,'100000'],[a,third,'7000'],[third,a,'3000']]){
+    for(const [payer,participant,amount]of [[a,b,'130000'],[b,a,'100000'],[a,third,'7000'],[third,a,'3000'],[b,third,'5000'],[third,b,'5000'],[a,fourth,'6000']]){
       const bill=await req('POST',root+'/expenses',{title:'SC025 original bill',occurredOn:date(-2),payerId:payer.id,
         items:[{name:'Original source',quantity:1,unitPriceMinor:amount,participants:[participant.id]}]},payer);
       assert.equal(bill.status,201,bill.text);
@@ -219,6 +232,69 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     // confirmation. A <-> third has 7000 / 3000, so net cash is 4000.
     await owner.query('UPDATE settlement_cycle_engine_control SET emergency_paused=false');
     const pairCashUrl=cycles+'/'+cycleId+'/pair-cash';
+    // Opening a locked cycle invokes an authenticated POST. No approval
+    // is fabricated and no cash record is created for equal reciprocal debt.
+    const zeroUrl=proposals+'?partyAId='+encodeURIComponent(b.id)+'&partyBId='+encodeURIComponent(third.id);
+    const zeroBefore=await req('GET',zeroUrl,undefined,b);
+    assert.equal(zeroBefore.status,200,zeroBefore.text);
+    assert.equal(zeroBefore.body.calculation.offsetMinor,'5000');
+    assert.equal(zeroBefore.body.cashStatus.remainingMinor,'10000');
+    const autoUrl=cycles+'/'+cycleId+'/automatic-zero';
+    assert.equal((await req('POST',autoUrl,undefined)).status,401);
+    const cashCountBefore=(await owner.query('SELECT count(*)::int AS n FROM settlements WHERE group_id=$1',[groupId])).rows[0].n;
+    const concurrent=await Promise.all([req('POST',autoUrl,undefined,a),req('POST',autoUrl,undefined,b)]);
+    for(const response of concurrent)assert.equal(response.status,200,response.text);
+    assert.equal(concurrent.reduce((n,response)=>n+response.body.applied,0),1);
+    assert.equal((await owner.query('SELECT count(*)::int AS n FROM settlements WHERE group_id=$1',[groupId])).rows[0].n,cashCountBefore);
+    const autoProof=await owner.query(`
+      SELECT app.origin,p.flow_origin,
+        (SELECT count(*)::int FROM group_settlement_bilateral_decision_events ev WHERE ev.proposal_id=p.id) AS approvals
+      FROM group_settlement_bilateral_applications app
+      JOIN group_settlement_bilateral_proposals p ON p.id=app.proposal_id
+      WHERE app.group_id=$1 AND app.origin='automatic_zero'`,[groupId]);
+    assert.deepEqual(autoProof.rows,[{origin:'automatic_zero',flow_origin:'automatic_zero',approvals:0}]);
+    const zeroAfter=await req('GET',zeroUrl,undefined,b);
+    assert.equal(zeroAfter.status,200,zeroAfter.text);
+    assert.equal(zeroAfter.body.cashStatus.remainingMinor,'0');
+    assert.equal(zeroAfter.body.cashStatus.paidMinor,'0');
+    assert.equal(zeroAfter.body.completedSetoff.amountMinor,'5000');
+    const zeroInvoices=await owner.query(`
+      SELECT e.completed_at,bal.outstanding_minor::text AS remaining
+      FROM obligations o JOIN expenses e ON e.id=o.expense_id AND e.group_id=o.group_id
+      JOIN bn005_obligation_balances bal ON bal.obligation_id=o.id
+      WHERE o.group_id=$1 AND ((o.debtor_id=$2 AND o.creditor_id=$3)
+        OR (o.debtor_id=$3 AND o.creditor_id=$2))`,[groupId,b.id,third.id]);
+    assert.equal(zeroInvoices.rows.length,2);
+    assert.ok(zeroInvoices.rows.every(row=>row.completed_at&&row.remaining==='0'));
+    assert.equal((await completionRows()).rows.length,0,'other pair still owes money');
+    assert.equal(zeroAfter.body.completedSetoff.origin,'automatic_zero');
+    assert.equal((await req('POST',autoUrl,undefined,third)).body.applied,0);
+    // One-direction payment in the pair panel uses existing batch and
+    // settlement endpoints. First click does not discharge; second confirms.
+    const oneWayUrl=proposals+'?partyAId='+encodeURIComponent(a.id)+'&partyBId='+encodeURIComponent(fourth.id);
+    const oneWay=await req('GET',oneWayUrl,undefined,fourth);
+    assert.equal(oneWay.status,200,oneWay.text);
+    assert.equal(oneWay.body.calculation.offsetMinor,'0');
+    assert.equal(oneWay.body.cashStatus.remainingMinor,'6000');
+    const repayUrl=cycles+'/'+cycleId+'/repayments';
+    const available=await req('GET',repayUrl,undefined,fourth);
+    const onePair=available.body.pairs.find(p=>p.debtorId===fourth.id&&p.creditorId===a.id);
+    assert.equal(onePair.availableMinor,'6000');
+    const oneStart=await req('POST',repayUrl,{expectedCycleVersion:3,requestKey:randomUUID(),
+      debtorId:fourth.id,creditorId:a.id,expectedFingerprint:onePair.fingerprint},fourth);
+    assert.equal(oneStart.status,201,oneStart.text);
+    const onePending=await req('GET',oneWayUrl,undefined,a);
+    assert.equal(onePending.body.pendingCashRequests.length,1);
+    assert.equal(onePending.body.pendingCashRequests[0].id,oneStart.body.id);
+    assert.equal(onePending.body.cashStatus.remainingMinor,'6000');
+    assert.equal((await req('PATCH',root+'/settlements/'+oneStart.body.id,{action:'confirm'},fourth)).status,403);
+    assert.equal((await req('PATCH',root+'/settlements/'+oneStart.body.id,{action:'confirm'},a)).status,200);
+    const oneAfter=await req('GET',oneWayUrl,undefined,a);
+    assert.equal(oneAfter.body.cashStatus.remainingMinor,'0');
+    assert.equal(oneAfter.body.cashStatus.paidMinor,'6000');
+    assert.equal(oneAfter.body.completedSetoff,null);
+    assert.equal(oneAfter.body.pendingCashRequests.length,0);
+
     const pairPreviewUrl=proposals+'?partyAId='+encodeURIComponent(a.id)+
       '&partyBId='+encodeURIComponent(third.id);
     const initial=await req('GET',pairPreviewUrl,undefined,a);
@@ -322,6 +398,39 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     assert.ok(reconcile.body.settlementCompletedAt||reconcile.body.report?.settlementCompletedAt,
       'member-facing reconciliation must expose the recognized completion');
     assert.deepEqual((await owner.query('SELECT to_jsonb(o)::text AS row FROM obligations o WHERE group_id=$1 ORDER BY id',[groupId])).rows,source);
+    // A subsequent historical cycle with only equal reciprocal obligations
+    // must be settled and completed during the snapshot lock itself.
+    const madeZero=await req('POST',cycles,{expectedScheduleVersion:1,requestKey:randomUUID(),
+      startDate:date(-6),endDate:date(-4)},a);
+    assert.equal(madeZero.status,201,madeZero.text);
+    const zeroCycle=madeZero.body.cycle.id;
+    assert.equal((await req('POST',cycles+'/'+zeroCycle+'/review',{expectedVersion:1},a)).status,200);
+    for(const [payer,participant] of [[b,third],[third,b]]){
+      const bill=await req('POST',root+'/expenses',{title:'SC033 zero lock',occurredOn:date(-5),payerId:payer.id,
+        items:[{name:'Equal original source',quantity:1,unitPriceMinor:'8000',participants:[participant.id]}]},payer);
+      assert.equal(bill.status,201,bill.text);
+    }
+    const zeroSnapshot=cycles+'/'+zeroCycle+'/snapshot';
+    const zeroSnap=await req('GET',zeroSnapshot,undefined,a);
+    assert.equal(zeroSnap.status,200,zeroSnap.text);
+    const lockZero=await req('POST',zeroSnapshot,{expectedVersion:2,
+      expectedFingerprint:zeroSnap.body.snapshot.fingerprint,requestKey:randomUUID()},a);
+    assert.equal(lockZero.status,200,lockZero.text);
+    const lockedZero=await owner.query(`
+      SELECT c.state,app.origin,app.offset_minor::text,co.origin AS completion
+      FROM group_settlement_cycles c
+      JOIN group_settlement_bilateral_applications app ON app.cycle_id=c.id
+      JOIN group_settlement_cycle_completions co ON co.cycle_id=c.id
+      WHERE c.id=$1`,[zeroCycle]);
+    assert.deepEqual(lockedZero.rows,[{state:'locked',origin:'automatic_zero',offset_minor:'8000',completion:'automatic'}]);
+    const zeroLockBalances=await owner.query(`
+      SELECT b.outstanding_minor::text,e.completed_at
+      FROM group_settlement_cycle_snapshot_obligations src
+      JOIN bn005_obligation_balances b ON b.obligation_id=src.obligation_id
+      JOIN expenses e ON e.id=src.expense_id WHERE src.cycle_id=$1`,[zeroCycle]);
+    assert.equal(zeroLockBalances.rows.length,2);
+    assert.ok(zeroLockBalances.rows.every(row=>row.outstanding_minor==='0'&&row.completed_at));
+    assert.equal((await req('POST',cycles+'/'+zeroCycle+'/automatic-zero',undefined,b)).body.applied,0);
     for(const[name,sql]of FINANCIAL_AUDIT_QUERIES)assert.equal((await owner.query(sql)).rows.length,0,name);
     assert.equal((await req('PATCH',activation,{
       enabled:false,expectedEnabled:true,expectedSettingsVersion:6},a)).status,200,

@@ -131,7 +131,9 @@ export async function applyBilateralNoncash(groupId:string,cycleId:string,
       // No public legacy apply endpoint may bypass the second CASH action.
       if(p.flowOrigin==="paired_cash"&&!externalClient)
         throw fail(409,"Khoản trả chỉ được hoàn tất tại màn thanh toán.");
-      if(actorId!==p.partyLow&&actorId!==p.partyHigh)
+      const automatic=p.flowOrigin==="automatic_zero";
+      if(automatic&&!externalClient)throw fail(403,"Chỉ hệ thống được tự động bù trừ.");
+      if(!automatic&&actorId!==p.partyLow&&actorId!==p.partyHigh)
         throw fail(403,"Chỉ hai người trong đề xuất được ghi bù trừ.");
       if(input.expectedVersion!==p.version||
         input.expectedFingerprint!==p.fingerprint)
@@ -175,7 +177,7 @@ export async function applyBilateralNoncash(groupId:string,cycleId:string,
                ('reject','revoke','invalidated','expired')) AS terminal,
           clock_timestamp() AS now`,[proposalId,p.partyLow,p.partyHigh]);
       const decisions=approval.rows[0];
-      if(decisions.approvals!==2||decisions.terminal||
+      if((automatic?decisions.approvals!==0:decisions.approvals!==2)||decisions.terminal||
         decisions.now.getTime()>=p.createdAt.getTime()+72*3600*1000)
         throw fail(409,"Bù trừ cần hai xác nhận còn hiệu lực.");
       const live=await computed(client,groupId,cycleId,c,
@@ -185,6 +187,8 @@ export async function applyBilateralNoncash(groupId:string,cycleId:string,
          !live.calculation.hasOffset)
         throw fail(409,"Số dư đã thay đổi; cần lập đề xuất mới.");
 
+      if(automatic&&live.sources.some(s=>BigInt(s.pendingCashMinor)!==0n||BigInt(s.availableAfterMinor)!==0n))
+        throw fail(409,"Bù trừ tự động phải tất toán cả hai chiều và không có tiền chờ.");
       const sources=await client.query<{obligation_id:string;proposed_minor:string}>(
         `SELECT obligation_id,proposed_minor::text
          FROM group_settlement_bilateral_sources
@@ -199,11 +203,11 @@ export async function applyBilateralNoncash(groupId:string,cycleId:string,
       await client.query(`INSERT INTO group_settlement_bilateral_applications
         (id,proposal_id,group_id,cycle_id,party_low,party_high,applied_by,
          request_key,request_digest,source_fingerprint,snapshot_fingerprint,
-         proposal_version,offset_minor)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+         proposal_version,offset_minor,origin)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
         [id,proposalId,groupId,cycleId,p.partyLow,p.partyHigh,actorId,
           input.requestKey,digest,p.fingerprint,p.snapshotFingerprint,
-          p.version,p.amount]);
+          p.version,p.amount,automatic?"automatic_zero":"approved"]);
       const inserted=await client.query(`
         INSERT INTO group_settlement_bilateral_application_allocations
           (application_id,proposal_id,group_id,cycle_id,obligation_id,

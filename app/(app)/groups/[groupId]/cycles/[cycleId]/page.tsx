@@ -6,6 +6,7 @@ import {getSettlementSettings} from "@/lib/settlement-cycles/settings";
 import {getSettlementCycleById} from "@/lib/settlement-cycles/lifecycle";
 import {readCycleSources} from "@/lib/settlement-cycles/ui-read";
 import {readCycleProgress} from "@/lib/settlement-cycles/reconciliation";
+import {AutomaticZeroReconciliation} from "@/components/groups/automatic-zero-reconciliation";
 import {SettlementCycleProgress} from "@/components/groups/settlement-cycle-progress";
 import {formatDateDMY,formatDateTimeDMY} from "@/lib/date-format";
 import {addCalendarDays} from "@/lib/settlement-cycles/calendar";
@@ -37,6 +38,8 @@ export default async function CycleDetailPage({params,searchParams}:{
     <PageHeader title={titles[view]} context={group.name} backHref={view==="overview"?`/groups/${groupId}/cycles`:base} backLabel={view==="overview"?"Các kỳ":"Quyết toán"}/>
     <div className="space-y-1"><p className="font-medium">{formatDateDMY(selected.periodStart)} – {formatDateDMY(addCalendarDays(selected.periodEnd,-1))}</p>
       <p className="app-caption">{selected.settlementCompletedAt?"Hoàn tất quyết toán":locked?"Đã chốt số liệu":selected.state==="review"?"Chờ kiểm tra":"Đang mở"}</p></div>
+    {locked&&!selected.settlementCompletedAt&&settings.effectiveEnabled&&settings.requestedBilateralNetting&&
+      <AutomaticZeroReconciliation key={cycleId} groupId={groupId} cycleId={cycleId}/>}
     {view==="overview"&&<>
       {locked&&source?<>
         {selected.settlementCompletedAt&&<section
