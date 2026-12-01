@@ -23,7 +23,7 @@ export type PairCashInput={
 };
 type Intent={
   id:string;proposalId:string;initiatedBy:string;debtorId:string|null;
-  creditorId:string|null;amountMinor:string;status:"pending"|"confirmed"|"rejected"|"cancelled";
+  creditorId:string|null;amountMinor:string;status:"pending"|"confirmed"|"rejected"|"cancelled"|"automatic_zero";
   requestKey:string;applicationId:string|null;settlementId:string|null;
 };
 type Proposal={id:string;version:number;sourceFingerprint:string;flowOrigin:string};
@@ -115,6 +115,7 @@ export async function processPairCash(groupId:string,cycleId:string,
         if(!live.calculation.hasOffset)
           throw error(409,"Cặp này không còn khoản nợ hai chiều để bù.");
         const net=direction(live.calculation);
+        if(net.amountMinor==="0")throw error(409,"Khoản bù trừ 0đ được hệ thống tự động xử lý khi mở kỳ.");
         const proposal=await createBilateralProposal(groupId,cycleId,actorId,{
           partyAId:low,partyBId:high,expectedVersion:input.expectedVersion,
           expectedFingerprint:input.expectedFingerprint,
