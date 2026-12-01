@@ -88,9 +88,9 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
   const completed=proposal.completedSetoff;
   const netDebtor=p.debtorId;
   const netCreditor=p.creditorId;
-  const myAction=!netDebtor?"Xác nhận đã đối soát":
+  const myAction=p.zeroNetOffset?"Xác nhận bù trừ":!netDebtor?"Xác nhận đã đối soát":
     netDebtor===me?"Đã chuyển tiền":"Đã nhận tiền";
-  const canStart=!completed&&!pending&&p.canOffset&&proposal.writable&&!proposal.staleCurrent;
+  const canStart=!completed&&!pending&&p.canOffset&&BigInt(p.pendingMinor)===0n&&proposal.writable&&!proposal.staleCurrent;
   const canConfirm=!completed&&pending&&!initiatedByMe&&
     !proposal.staleCurrent&&proposal.writable;
   return <div className="space-y-3 border-t pt-3">
@@ -98,7 +98,7 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
       {BigInt(p.cashPaidMinor)>0n?"Đã trả "+money(p.cashPaidMinor):
        p.pairSettled?"Không cần chuyển tiền":"Chưa ghi nhận tiền trả"}
     </p>}
-    {!completed&&<>
+    {!completed&&p.canOffset&&<>
       <p className="text-sm text-muted-foreground">
         Cấn trừ {money(p.offsetMinor)} mỗi chiều
       </p>
@@ -110,7 +110,17 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
         </span>
         <strong className="text-base tabular-nums">{money(p.residualMinor)}</strong>
       </div>
+      {p.zeroNetOffset&&<p className="text-sm text-muted-foreground">Không chuyển tiền. Sau khi cả hai xác nhận, hệ thống tự cấn trừ công nợ và hoàn tất các hóa đơn đủ điều kiện.</p>}
+      {!pending&&BigInt(p.pendingMinor)>0n&&<p className="text-sm text-muted-foreground">Hãy xử lý khoản thanh toán đang chờ trước khi bù nợ.</p>}
     </>}
+    {!completed&&!p.canOffset&&!pending&&<div className="space-y-2">
+      {p.pairSettled?<p className="text-sm font-semibold">{p.hasCashHistory?"Đã trả "+money(p.cashPaidMinor):"Không còn công nợ"}</p>:<>
+        <p className="text-sm text-muted-foreground">{p.oneWay?"Chỉ có nợ một chiều, không có khoản đối ứng để cấn trừ.":"Chưa có khoản bù trừ khả dụng."}</p>
+        <p className="text-sm font-semibold">{p.remainingDebtorId&&p.remainingCreditorId?name(p.remainingDebtorId)+" trả "+name(p.remainingCreditorId)+" · ":"Còn nợ · "}{money(p.remainingDueMinor)}</p>
+        {BigInt(p.pendingMinor)>0n&&<Link href={"/groups/"+groupId+"/settlements"} className="inline-flex min-h-11 items-center text-sm underline">Xem khoản đang chờ xác nhận</Link>}
+        {BigInt(p.residualMinor)>0n&&<Link href={"/groups/"+groupId+"/cycles/"+cycleId+"?view=settle&mode=cash"} className="inline-flex min-h-12 items-center rounded-xl border px-4 text-sm font-semibold">Trả/nhận tiền một chiều</Link>}
+      </>}
+    </div>}
     {completed&&<p className="text-sm text-muted-foreground">
       Đã cấn trừ {money(completed.amountMinor)} mỗi chiều
     </p>}
@@ -124,7 +134,8 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
       </Link>
     </div>}
     {pending&&<p className="text-sm text-muted-foreground" role="status">
-      {initiatedByMe
+      {intent?.amountMinor==="0"?(initiatedByMe?"Bạn đã xác nhận bù trừ · Chờ "+member.name+" xác nhận":member.name+" đã xác nhận bù trừ · Bạn kiểm tra và xác nhận"):
+      initiatedByMe
         ?"Đã báo "+(netDebtor===me?"chuyển tiền":netCreditor===me?"nhận tiền":"đối soát")+
           " · Chờ "+member.name+" xác nhận"
         :member.name+" đã báo thanh toán · Bạn kiểm tra và xác nhận"}
@@ -212,7 +223,7 @@ function BilateralPairList({groupId,cycleId,me,counterparts,people,enabled}:{
       Không tải được {failed} cặp. <button type="button" className="underline" onClick={refresh}>Thử lại</button>
     </p>}
     {!busy&&visible.length===0&&failed===0&&<p className="rounded-xl bg-secondary p-3 text-sm">
-      {quickOther?"Không có khoản bù nợ khả dụng với người này.":"Chưa có khoản nợ hai chiều để bù."}
+      {quickOther?"Không có công nợ với người này.":"Không còn cặp công nợ trong kỳ."}
     </p>}
     {!busy&&visible.map(({member,preview})=>{
       const s=summarizeBilateralPreview(preview),other=member.id,open=selected===other;
@@ -243,9 +254,10 @@ function BilateralPairList({groupId,cycleId,me,counterparts,people,enabled}:{
           {!s.hasCompletedSetoff&&s.canOffset&&
             <span className="block text-base font-semibold tabular-nums">
               {preview.cashIntent?.status==="pending"?"Chờ xác nhận":
-               s.residualMinor==="0"?"Không cần chuyển tiền":
+               s.zeroNetOffset?"Bù trừ hết · Cần xác nhận":
                "Cần chuyển "+money(s.residualMinor)}
             </span>}
+          {!s.hasCompletedSetoff&&!s.canOffset&&<span className="block text-sm font-semibold tabular-nums">{s.pairSettled?s.hasCashHistory?"Đã trả "+money(s.cashPaidMinor):"Không còn công nợ":s.oneWay?"Nợ một chiều · "+money(s.remainingDueMinor):"Còn nợ · "+money(s.remainingDueMinor)}</span>}
           {!s.hasCompletedSetoff&&s.debtorId&&s.creditorId&&<span className="block text-sm text-muted-foreground">
             Còn {name(s.debtorId)} trả {name(s.creditorId)} · {money(s.residualMinor)}
           </span>}
