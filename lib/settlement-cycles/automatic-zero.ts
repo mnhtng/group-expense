@@ -11,7 +11,7 @@ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 
 /** No cash, no fabricated approvals, no mutation of the original snapshot.
  * Both entry points use the same group lock as all financial writers.
- * Exclude unresolved disputes and pending payments/proposals. Never override
+ * Exclude unresolved disputes and pending nonzero payments. Never override
  * a prior manual refusal. Ledger uniqueness and DB triggers enforce replay safety.
  */
 export async function settleAutomaticZeroPairs(groupId:string,cycleId:string,actorId:string,externalClient?:PoolClient){
@@ -49,11 +49,12 @@ export async function settleAutomaticZeroPairs(groupId:string,cycleId:string,act
         AND NOT EXISTS(SELECT 1 FROM group_settlement_bilateral_applications a
           WHERE a.group_id=$1 AND a.cycle_id=$2 AND a.party_low=x.low AND a.party_high=x.high)
         AND NOT EXISTS(SELECT 1 FROM group_settlement_bilateral_cash_intents ci
-          WHERE ci.group_id=$1 AND ci.cycle_id=$2 AND ci.party_low=x.low AND ci.party_high=x.high AND ci.status='pending')
+          WHERE ci.group_id=$1 AND ci.cycle_id=$2 AND ci.party_low=x.low AND ci.party_high=x.high AND ci.status='pending' AND ci.amount_minor<>0)
         AND NOT EXISTS(SELECT 1 FROM sc009_dispute_states d
           WHERE d.group_id=$1 AND d.cycle_id=$2 AND d.status IN ('open','awaiting_reporter')
             AND ((d.reporter_id=x.low AND d.counterparty_id=x.high) OR (d.reporter_id=x.high AND d.counterparty_id=x.low)))
-        AND h.current_proposal_id IS NULL
+        AND NOT EXISTS(SELECT 1 FROM group_settlement_bilateral_decision_events ev
+          WHERE ev.proposal_id=h.current_proposal_id AND ev.event_type IN ('reject','revoke'))
       ORDER BY x.low,x.high`,[groupId,cycleId]);
     let applied=0;
     for(const pair of candidates.rows){
