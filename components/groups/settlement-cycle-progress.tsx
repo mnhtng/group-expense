@@ -75,10 +75,10 @@ export function SettlementCycleProgress({progress:p,base,userId,enabled,showActi
       <ul className="mt-3 divide-y">
         {p.pendingDetails.map(row=><li key={row.kind+":"+row.id} className="space-y-1 py-2 first:pt-0 last:pb-0">
           <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm">
-            <span className="min-w-0 break-words">{row.debtor} → {row.creditor}</span>
+            <span className="min-w-0 break-words">{row.debtor} {row.kind==="bilateral"&&row.amount==="0"?"↔":"→"} {row.creditor}</span>
             <strong className="tabular-nums">{money(row.amount)}</strong>
           </div>
-          <p className="app-caption">{row.kind==="bilateral"?"Bù nợ · ":""}{row.waitingForMe?"Đang chờ bạn xác nhận":"Chờ "+row.waitingFor+" xác nhận"}</p>
+          <p className="app-caption">{row.kind==="bilateral"?row.amount==="0"?"Bù trừ không chuyển tiền · ":"Bù nợ · ":""}{row.waitingForMe?"Đang chờ bạn xác nhận":"Chờ "+row.waitingFor+" xác nhận"}</p>
         </li>)}
       </ul>
       {p.pendingDetails.length<pendingCount&&<p className="mt-2 app-caption">Các yêu cầu khác chỉ hiển thị chi tiết cho người liên quan và người quản lý kỳ.</p>}
