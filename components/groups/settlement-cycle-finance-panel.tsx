@@ -34,6 +34,7 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState("");
   const [revision,setRevision]=useState(0);
+  const cashRetryKey=useRef<{fingerprint:string;key:string}|null>(null);
   const retryKey=useRef<{operation:string;key:string}|null>(null);
   const name=(id:string)=>people.find(p=>p.id===id)?.name??"Thành viên";
   useEffect(()=>{
@@ -76,6 +77,36 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
       setError(e instanceof Error?e.message:"Không có kết nối. Hãy thử lại.");
     }finally{setSaving(false);}
   };
+  const runOneWay=async(action:"start"|"confirm"|"reject"|"cancel",settlementId?:string)=>{
+    if(!proposal||saving||!enabled)return;
+    setSaving(true);setError("");
+    try{
+      if(action==="start"){
+        const p=summarizeBilateralPreview(proposal);
+        if(!p.oneWay||!p.remainingDebtorId||!p.remainingCreditorId||BigInt(p.pendingMinor)>0n||proposal.cashIntent?.status==="pending")
+          throw Error("Công nợ đã thay đổi hoặc còn khoản chờ xác nhận.");
+        const {pairs}=await json<{pairs:BatchPairPreview[]}>(root+"/repayments");
+        const pair=pairs.find(x=>x.debtorId===p.remainingDebtorId&&x.creditorId===p.remainingCreditorId);
+        if(!pair||pair.availableMinor!==p.remainingDueMinor||BigInt(pair.pendingMinor)>0n)
+          throw Error("Số tiền đã thay đổi. Hãy tải lại.");
+        if(cashRetryKey.current?.fingerprint!==pair.fingerprint)
+          cashRetryKey.current={fingerprint:pair.fingerprint,key:crypto.randomUUID()};
+        await json(root+"/repayments","POST",{
+          expectedCycleVersion:3,requestKey:cashRetryKey.current.key,
+          debtorId:pair.debtorId,creditorId:pair.creditorId,expectedFingerprint:pair.fingerprint,
+        });
+        cashRetryKey.current=null;
+      }else{
+        const request=proposal.pendingCashRequests.find(x=>x.id===settlementId&&x.withinCycle);
+        if(!request)throw Error("Khoản thanh toán không thuộc kỳ này.");
+        await json("/api/groups/"+groupId+"/settlements/"+request.id,"PATCH",{action});
+      }
+      reload();
+    }catch(e){
+      if(e&&typeof e==="object"&&"status" in e&&e.status===409){cashRetryKey.current=null;reload();}
+      setError(e instanceof Error?e.message:"Không thể xử lý. Hãy thử lại.");
+    }finally{setSaving(false);}
+  };
   if(loading)return <p role="status" className="py-3 text-sm text-muted-foreground">Đang tải…</p>;
   if(!proposal)return <div role="alert" className="space-y-2 text-sm">
     <p>{error||"Không tải được."}</p>
@@ -90,7 +121,7 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
   const netCreditor=p.creditorId;
   const myAction=p.zeroNetOffset?"Xác nhận bù trừ":!netDebtor?"Xác nhận đã đối soát":
     netDebtor===me?"Đã chuyển tiền":"Đã nhận tiền";
-  const canStart=!completed&&!pending&&p.canOffset&&BigInt(p.pendingMinor)===0n&&proposal.writable&&!proposal.staleCurrent;
+  const canStart=!completed&&!pending&&p.canOffset&&!p.zeroNetOffset&&BigInt(p.pendingMinor)===0n&&proposal.writable&&!proposal.staleCurrent;
   const canConfirm=!completed&&pending&&!initiatedByMe&&
     !proposal.staleCurrent&&proposal.writable;
   return <div className="space-y-3 border-t pt-3">
@@ -110,29 +141,43 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
         </span>
         <strong className="text-base tabular-nums">{money(p.residualMinor)}</strong>
       </div>
-      {p.zeroNetOffset&&<p className="text-sm text-muted-foreground">Không chuyển tiền. Sau khi cả hai xác nhận, hệ thống tự cấn trừ công nợ và hoàn tất các hóa đơn đủ điều kiện.</p>}
+      {p.zeroNetOffset&&<p className="text-sm text-muted-foreground">Không chuyển tiền. Hệ thống tự kiểm tra và cấn trừ công nợ bằng nhau khi đủ điều kiện.</p>}
       {!pending&&BigInt(p.pendingMinor)>0n&&<p className="text-sm text-muted-foreground">Hãy xử lý khoản thanh toán đang chờ trước khi bù nợ.</p>}
     </>}
     {!completed&&!p.canOffset&&!pending&&<div className="space-y-2">
       {p.pairSettled?<p className="text-sm font-semibold">{p.hasCashHistory?"Đã trả "+money(p.cashPaidMinor):"Không còn công nợ"}</p>:<>
         <p className="text-sm text-muted-foreground">{p.oneWay?"Chỉ có nợ một chiều, không có khoản đối ứng để cấn trừ.":"Chưa có khoản bù trừ khả dụng."}</p>
         <p className="text-sm font-semibold">{p.remainingDebtorId&&p.remainingCreditorId?name(p.remainingDebtorId)+" trả "+name(p.remainingCreditorId)+" · ":"Còn nợ · "}{money(p.remainingDueMinor)}</p>
-        {BigInt(p.pendingMinor)>0n&&<Link href={"/groups/"+groupId+"/settlements"} className="inline-flex min-h-11 items-center text-sm underline">Xem khoản đang chờ xác nhận</Link>}
-        {BigInt(p.residualMinor)>0n&&<Link href={"/groups/"+groupId+"/cycles/"+cycleId+"?view=settle&mode=cash"} className="inline-flex min-h-12 items-center rounded-xl border px-4 text-sm font-semibold">Trả/nhận tiền một chiều</Link>}
+
       </>}
     </div>}
     {completed&&<p className="text-sm text-muted-foreground">
       Đã cấn trừ {money(completed.amountMinor)} mỗi chiều
+      {completed.origin==="automatic_zero"?" · Tự động bù trừ, không chuyển tiền":""}
     </p>}
     {completed&&BigInt(p.remainingDueMinor)>0n&&<div className="space-y-2">
       <p className="text-sm text-muted-foreground">
         Còn {money(p.remainingDueMinor)} chưa được xác nhận thanh toán
       </p>
-      <Link href={"/groups/"+groupId+"/cycles/"+cycleId+"?view=settle&mode=cash"}
-        className="inline-flex min-h-12 items-center rounded-xl border px-4 text-sm font-semibold">
-        Trả/nhận tiền còn lại
-      </Link>
+
     </div>}
+    {!pending&&p.oneWay&&BigInt(p.remainingDueMinor)>0n&&BigInt(p.pendingMinor)===0n&&p.remainingDebtorId&&
+      <button type="button" disabled={saving||!enabled} onClick={()=>void runOneWay("start")}
+        className="min-h-12 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">
+        {saving?"Đang xử lý…":p.remainingDebtorId===me?"Đã chuyển tiền":"Đã nhận tiền"}
+      </button>}
+    {!pending&&proposal.pendingCashRequests.map(request=><div key={request.id} className="space-y-2 rounded-xl border p-3">
+      <p className="text-sm font-medium">{money(request.amountMinor)} · {request.initiatedBy===me?"Chờ "+member.name+" xác nhận":"Chờ bạn xác nhận"}</p>
+      {!request.withinCycle?<Link href={"/groups/"+groupId+"/settlements/"+request.id} className="text-sm underline">Xem khoản thanh toán nhiều kỳ</Link>:
+        <div className="flex flex-wrap gap-2">
+          {request.initiatedBy!==me&&<button type="button" disabled={saving||!enabled} onClick={()=>void runOneWay("confirm",request.id)}
+            className="min-h-12 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">
+            {request.debtorId===me?"Đã chuyển tiền":"Đã nhận tiền"}
+          </button>}
+          <button type="button" disabled={saving||!enabled} onClick={()=>void runOneWay(request.initiatedBy===me?"cancel":"reject",request.id)}
+            className="min-h-12 rounded-xl border px-4 text-sm">{request.initiatedBy===me?"Hủy":"Từ chối"}</button>
+        </div>}
+    </div>)}
     {pending&&<p className="text-sm text-muted-foreground" role="status">
       {intent?.amountMinor==="0"?(initiatedByMe?"Bạn đã xác nhận bù trừ · Chờ "+member.name+" xác nhận":member.name+" đã xác nhận bù trừ · Bạn kiểm tra và xác nhận"):
       initiatedByMe
@@ -140,7 +185,7 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
           " · Chờ "+member.name+" xác nhận"
         :member.name+" đã báo thanh toán · Bạn kiểm tra và xác nhận"}
     </p>}
-    {proposal.staleCurrent&&!completed&&
+    {proposal.staleCurrent&&!completed&&p.canOffset&&!p.zeroNetOffset&&
       <p role="alert" className="text-sm text-destructive">
         Công nợ đã thay đổi. Hãy kiểm tra lại.
       </p>}
@@ -254,7 +299,7 @@ function BilateralPairList({groupId,cycleId,me,counterparts,people,enabled}:{
           {!s.hasCompletedSetoff&&s.canOffset&&
             <span className="block text-base font-semibold tabular-nums">
               {preview.cashIntent?.status==="pending"?"Chờ xác nhận":
-               s.zeroNetOffset?"Bù trừ hết · Cần xác nhận":
+               s.zeroNetOffset?"Bù trừ hết · Tự động đối soát":
                "Cần chuyển "+money(s.residualMinor)}
             </span>}
           {!s.hasCompletedSetoff&&!s.canOffset&&<span className="block text-sm font-semibold tabular-nums">{s.pairSettled?s.hasCashHistory?"Đã trả "+money(s.cashPaidMinor):"Không còn công nợ":s.oneWay?"Nợ một chiều · "+money(s.remainingDueMinor):"Còn nợ · "+money(s.remainingDueMinor)}</span>}
