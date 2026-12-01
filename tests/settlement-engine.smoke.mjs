@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID,createHash} from 'node:crypto';
 import {spawn,spawnSync} from 'node:child_process';
 import {once} from 'node:events';
+import {setTimeout as sleep} from 'node:timers/promises';
 import pg from 'pg';
 import {buildRuntimeGrantSql} from '../db/rr004-runtime-policy.mjs';
 import {FINANCIAL_AUDIT_QUERIES} from '../db/sc007-audit-queries.mjs';
@@ -12,7 +13,7 @@ import {fixtureDatabaseUrl} from '../db/rr004-local-runtime.mjs';
 const base='postgresql://test:test@localhost:5432/group_expense';
 const origin='http://localhost:3103';
 test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emergency pause/retry and residual CASH',
- {timeout:90000},async()=>{
+ {timeout:240000},async()=>{
   assert.equal(process.env.CI,'true');assert.equal(process.env.DATABASE_URL,base);
   const adminUrl=fixtureDatabaseUrl(process.env);
   const admin=new pg.Pool({connectionString:adminUrl,max:1});
@@ -26,7 +27,7 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     const response=await fetch(new URL(path,origin),{method,headers,redirect:'manual',
       ...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(15000)});
     const text=await response.text();let json;try{json=JSON.parse(text)}catch{}
-    return {status:response.status,body:json,text,cookie:response.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ')};
+    return {status:response.status,body:json,text,headers:response.headers,cookie:response.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ')};
   };
   const date=days=>new Date(Date.now()+days*86400000).toISOString().slice(0,10);
   try{
@@ -55,9 +56,21 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     assert.equal(attestation.financialEngineReady,false);
     const actors=[];
     for(let i=0;i<4;i++){
-      const signup=await req('POST','/api/auth/sign-up/email',{
-        name:'SC025 synthetic '+i,email:'sc025-'+randomUUID()+'@example.test',password:'local-only-password-12345'});
-      assert.equal(signup.status,200,signup.text);actors.push({id:signup.body.user.id,cookie:signup.cookie});
+      const payload={name:'SC025 synthetic '+i,email:'sc025-'+randomUUID()+'@example.test',password:'local-only-password-12345'};
+      let signup;
+      // Respect the real Better Auth signup limit for four test actors from
+      // one loopback IP. Never disable rate limiting or spoof client identity.
+      for(let attempt=0;attempt<6;attempt++){
+        signup=await req('POST','/api/auth/sign-up/email',payload);
+        if(signup.status!==429||attempt===5)break;
+        const cooldown=signup.headers.get('x-retry-after')??signup.headers.get('retry-after')??'10';
+        const seconds=Number(cooldown);
+        await sleep(Number.isFinite(seconds)&&seconds>=0
+          ?Math.min(31000,Math.max(11000,Math.ceil(seconds*1000)+1000)):11000);
+      }
+      assert.equal(signup.status,200,signup.text);
+      assert.ok(signup.cookie.includes('session_token'));
+      actors.push({id:signup.body.user.id,cookie:signup.cookie});
     }
     const [a,b,third,fourth]=actors;
     await owner.query('INSERT INTO groups(id,owner_id,name) VALUES($1,$2,$3)',[groupId,a.id,'SC025 signed financial rollout']);
