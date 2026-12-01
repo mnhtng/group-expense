@@ -296,7 +296,7 @@ export async function readCycleProgress(groupId:string,cycleId:string,actorId:st
       WHERE src.group_id=$1 AND src.cycle_id=$2 AND a.settlement_id=s.id
     )
   UNION ALL
-  SELECT ci.id::text,'bilateral',ci.debtor_id,ci.creditor_id,ci.initiated_by,ci.amount_minor::text
+  SELECT ci.id::text,'bilateral',coalesce(ci.debtor_id,ci.party_low),coalesce(ci.creditor_id,ci.party_high),ci.initiated_by,ci.amount_minor::text
   FROM group_settlement_bilateral_cash_intents ci
   WHERE ci.group_id=$1 AND ci.cycle_id=$2 AND ci.status='pending'
 ), pairs AS (
