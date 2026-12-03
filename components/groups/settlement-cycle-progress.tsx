@@ -46,10 +46,11 @@ export function SettlementCycleProgress({progress:p,base,userId,enabled,showActi
         <dd className="text-sm font-semibold tabular-nums break-words">{money(p.pendingAmount)}</dd>
       </div>
       <div className="min-w-0 rounded-xl bg-secondary/60 p-3">
-        <dt className="text-xs text-muted-foreground">Chưa xử lý</dt>
+        <dt className="text-xs text-muted-foreground">Công nợ khả dụng (gốc)</dt>
         <dd className="text-sm font-semibold tabular-nums break-words">{money(p.available)}</dd>
       </div>
     </dl>
+    {pendingCount>0&&<p className="app-caption">Tiền chờ xác nhận gồm tiền mặt một chiều và khoản chênh lệch bù nợ. Công nợ khả dụng là số dư gốc chưa giữ chỗ cho thanh toán tiền mặt; không trừ chênh lệch bù nợ chưa xác nhận.</p>}
     {!complete&&<div className="space-y-2">
       <h3 className="text-sm font-semibold">Vì sao kỳ chưa đóng?</h3>
       {p.ready?<p className="app-caption">Đã đủ điều kiện đóng kỳ nhưng chưa có bản ghi hoàn tất. Cần kiểm tra cơ chế ghi nhận.</p>:
