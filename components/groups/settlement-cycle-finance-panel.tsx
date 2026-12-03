@@ -33,6 +33,7 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState("");
+  const [feedback,setFeedback]=useState("");
   const [revision,setRevision]=useState(0);
   const cashRetryKey=useRef<{fingerprint:string;key:string}|null>(null);
   const retryKey=useRef<{operation:string;key:string}|null>(null);
@@ -60,7 +61,7 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
     if(retryKey.current?.operation!==operation)
       retryKey.current={operation,key:crypto.randomUUID()};
     const requestKey=retryKey.current.key;
-    setSaving(true);setError("");
+    setSaving(true);setError("");setFeedback("");
     try{
       await json(root+"/pair-cash","POST",{
         action,otherId:other,
@@ -68,6 +69,7 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
         expectedVersion:proposal.currentVersion,requestKey,
       });
       retryKey.current=null;
+      setFeedback(action==="start"?"Đã gửi yêu cầu mới. Chờ bên đối ứng xác nhận.":action==="confirm"?"Đã xác nhận thanh toán.":action==="reject"?"Đã từ chối yêu cầu. Công nợ chưa thay đổi.":"Đã hủy yêu cầu.");
       reload();
     }catch(e){
       if(e&&typeof e==="object"&&"status" in e&&e.status===409){
@@ -79,7 +81,7 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
   };
   const runOneWay=async(action:"start"|"confirm"|"reject"|"cancel",settlementId?:string)=>{
     if(!proposal||saving||!enabled)return;
-    setSaving(true);setError("");
+    setSaving(true);setError("");setFeedback("");
     try{
       if(action==="start"){
         const p=summarizeBilateralPreview(proposal);
@@ -101,13 +103,14 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
         if(!request)throw Error("Khoản thanh toán không thuộc kỳ này.");
         await json("/api/groups/"+groupId+"/settlements/"+request.id,"PATCH",{action});
       }
+      setFeedback(action==="start"?"Đã gửi yêu cầu mới. Chờ bên đối ứng xác nhận.":action==="confirm"?"Đã xác nhận thanh toán.":action==="reject"?"Đã từ chối yêu cầu. Công nợ chưa thay đổi.":"Đã hủy yêu cầu.");
       reload();
     }catch(e){
       if(e&&typeof e==="object"&&"status" in e&&e.status===409){cashRetryKey.current=null;reload();}
       setError(e instanceof Error?e.message:"Không thể xử lý. Hãy thử lại.");
     }finally{setSaving(false);}
   };
-  if(loading)return <p role="status" className="py-3 text-sm text-muted-foreground">Đang tải…</p>;
+  if(loading)return <p role="status" className="py-3 text-sm text-muted-foreground">{feedback||"Đang tải…"}</p>;
   if(!proposal)return <div role="alert" className="space-y-2 text-sm">
     <p>{error||"Không tải được."}</p>
     <button type="button" onClick={reload} className="min-h-11 underline">Thử lại</button>
@@ -125,6 +128,7 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
   const canConfirm=!completed&&pending&&!initiatedByMe&&intent?.amountMinor!=="0"&&
     !proposal.staleCurrent&&proposal.writable;
   return <div className="space-y-3 border-t pt-3">
+    {feedback&&<p role="status" className="rounded-xl bg-secondary p-3 text-sm">{feedback}</p>}
     {completed&&<p className="text-sm font-semibold">
       {BigInt(p.cashPaidMinor)>0n?"Đã trả "+money(p.cashPaidMinor):
        p.pairSettled?"Không cần chuyển tiền":"Chưa ghi nhận tiền trả"}
@@ -161,11 +165,12 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
       </p>
 
     </div>}
-    {!pending&&p.oneWay&&BigInt(p.remainingDueMinor)>0n&&BigInt(p.pendingMinor)===0n&&p.remainingDebtorId&&
+    {!pending&&p.oneWay&&BigInt(p.remainingDueMinor)>0n&&BigInt(p.pendingMinor)===0n&&proposal.pendingCashRequests.length===0&&p.remainingDebtorId&&
       <button type="button" disabled={saving||!enabled} onClick={()=>void runOneWay("start")}
         className="min-h-12 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">
         {saving?"Đang xử lý…":p.remainingDebtorId===me?"Đã chuyển tiền":"Đã nhận tiền"}
       </button>}
+    {!pending&&p.oneWay&&BigInt(p.remainingDueMinor)>0n&&BigInt(p.pendingMinor)===0n&&proposal.pendingCashRequests.length===0&&<p className="app-caption">Tạo yêu cầu thanh toán mới; chỉ hoàn tất sau khi người còn lại xác nhận.</p>}
     {!pending&&proposal.pendingCashRequests.map(request=><div key={request.id} className="space-y-2 rounded-xl border p-3">
       <p className="text-sm font-medium">{money(request.amountMinor)} · {request.initiatedBy===me?"Chờ "+member.name+" xác nhận":"Chờ bạn xác nhận"}</p>
       {!request.withinCycle?<Link href={"/groups/"+groupId+"/settlements/"+request.id} className="text-sm underline">Xem khoản thanh toán nhiều kỳ</Link>:
