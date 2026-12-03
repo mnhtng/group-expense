@@ -315,7 +315,7 @@ SELECT
   (SELECT count(*)::int FROM balances WHERE blocked) AS "blockedObligations",
   (SELECT count(*)::int FROM balances WHERE obligation_id IS NULL) AS "missingBalances",
   (SELECT coalesce(sum(outstanding_minor),0)::text FROM balances) AS outstanding,
-  (SELECT coalesce(sum(pending_cash_minor),0)::text FROM balances) AS "pendingAmount",
+  (SELECT coalesce(sum(amount::numeric),0)::text FROM pending) AS "pendingAmount",
   (SELECT coalesce(sum(available_minor),0)::text FROM balances) AS available,
   (SELECT count(*)::int FROM invoices) AS "totalInvoices",
   (SELECT count(*)::int FROM invoices WHERE completed_at IS NOT NULL AND deleted_at IS NULL) AS "completedInvoices",
