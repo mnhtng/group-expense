@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { InlineConfirmation } from "@/components/ui/inline-confirmation";
 import { OptionalNoteField } from "@/components/ui/optional-note-field";
@@ -52,6 +52,7 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
     : expense?.items.map(fromStored) ?? [nextRow(members)]);
   const [step,setStep] = useState(0);
   const [saving, setSaving] = useState(false);
+  const submitting = useRef(false);
   const [error, setError] = useState("");
   const [removeRowKey,setRemoveRowKey] = useState<string|null>(null);
   function changeRow(key: string, update: Partial<Row>) {
@@ -63,10 +64,15 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
   }, 0n), [rows]);
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving) return;
+    if (submitting.current) return;
     if (!occurredOn) { setError("Ngày chi tiêu không hợp lệ. Nhập theo d/m/yyyy."); return; }
     if (!title.trim()) { setStep(0); setError("Nhập tên khoản chi."); return; }
     if(step===0){setStep(1);window.scrollTo({top:0});return;}
+    if(rows.some(row=>!row.name.trim()||!/^\d+$/.test(row.unitPriceMinor)||!/^\d+$/.test(row.quantity)||BigInt(row.quantity)<1n)){
+      setError("Nhập tên món, số lượng và đơn giá hợp lệ.");return;
+    }
+    submitting.current=true;
+    let saved=false;
     setSaving(true); setError("");
     const payload = {
       title, notes, occurredOn, payerId,
@@ -103,16 +109,18 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
         setError(result?.error ?? "Không thể lưu khoản chi.");
         return;
       }
-      router.push(recurring
+      saved=true;
+      // Do not leave a successfully saved form in the browser back stack.
+      router.replace(recurring
         ? `/groups/${groupId}/recurring`
         : `/groups/${groupId}/expenses/${result.id}`);
       router.refresh();
     } catch {
       setError("Lỗi kết nối. Kiểm tra mạng rồi thử lại.");
-    } finally { setSaving(false); }
+    } finally { if(!saved){submitting.current=false;setSaving(false);} }
   }
 
-  return <form onSubmit={onSubmit} className="space-y-5 pb-8">
+  return <form onSubmit={onSubmit} autoComplete="off" className="space-y-5 pb-8">
     <div className="app-segments" role="group" aria-label="Bước thêm khoản chi">
       <button type="button" aria-current={step===0?"step":undefined} className={`app-segment ${step===0?"app-segment-active":""}`} onClick={()=>setStep(0)}>Thông tin</button>
       <button type="button" aria-current={step===1?"step":undefined} className={`app-segment ${step===1?"app-segment-active":""}`} onClick={event=>{if(event.currentTarget.form?.reportValidity())setStep(1);}}>Chia tiền</button>
@@ -182,7 +190,7 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
                 className="mt-1 w-full rounded-xl border bg-background p-3 text-base text-foreground"/>
             </label>
             <label className="text-xs text-muted-foreground">Đơn giá (VND)
-              <input type="text" required inputMode="numeric" pattern="[0-9]+" placeholder="65000"
+              <input type="text" required inputMode="numeric" pattern="[0-9]+" autoComplete="off"
                 value={row.unitPriceMinor} onChange={e => changeRow(row.key, { unitPriceMinor: e.target.value.replace(/\s/g, "") })}
                 className="mt-1 w-full rounded-xl border bg-background p-3 text-base text-foreground"/>
             </label>
