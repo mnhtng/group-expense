@@ -11,12 +11,34 @@ const ids=(groupId:string,cycleId:string)=>{
 };
 const MAX_EXPORT=20000;
 const asMoney=(v:string)=>BigInt(v);
+// Pending transfer requests, distinct from gross obligation reservations.
+// A paired intent has no ordinary settlement until final confirmation.
+const pendingCashProjection=`  SELECT s.id::text AS id,'cash' AS kind,s.debtor_id,s.creditor_id,s.initiated_by,
+    sum(a.amount_minor)::text AS amount
+  FROM group_settlement_cycle_snapshot_obligations src
+  JOIN settlement_allocations a ON a.obligation_id=src.obligation_id AND a.group_id=src.group_id
+  JOIN settlements s ON s.id=a.settlement_id AND s.group_id=src.group_id
+  WHERE src.group_id=$1 AND src.cycle_id=$2 AND s.status='pending'
+  GROUP BY s.id
+  UNION ALL
+  SELECT s.id::text,'cash',s.debtor_id,s.creditor_id,s.initiated_by,s.amount_minor::text
+  FROM group_settlement_cycle_repayments cr JOIN settlements s ON s.id=cr.settlement_id
+  WHERE cr.group_id=$1 AND cr.cycle_id=$2 AND s.status='pending'
+    AND NOT EXISTS (
+      SELECT 1 FROM group_settlement_cycle_snapshot_obligations src
+      JOIN settlement_allocations a ON a.obligation_id=src.obligation_id AND a.group_id=src.group_id
+      WHERE src.group_id=$1 AND src.cycle_id=$2 AND a.settlement_id=s.id
+    )
+  UNION ALL
+  SELECT ci.id::text,'bilateral',coalesce(ci.debtor_id,ci.party_low),coalesce(ci.creditor_id,ci.party_high),ci.initiated_by,ci.amount_minor::text
+  FROM group_settlement_bilateral_cash_intents ci
+  WHERE ci.group_id=$1 AND ci.cycle_id=$2 AND ci.status='pending'`;
 export type CycleReconciliation={
   cycleId:string;state:string;sourceCount:number;
   originalMinor:string;confirmedCashMinor:string;
   confirmedSetoffMinor:string;pendingCashMinor:string;
   outstandingMinor:string;availableMinor:string;
-  unresolvedDisputes:number;pendingCashRequests:number;
+  unresolvedDisputes:number;pendingCashRequests:number;pendingTransferMinor:string;
   uncompletedInvoices:number;currentProposals:number;
   readyForManualReview:boolean;financialEngineEnabled:boolean;
   settlementCompletedAt:string|null;settlementCompletionOrigin:"automatic"|"backfill"|null;
@@ -125,17 +147,16 @@ export async function readCycleReconciliation(groupId:string,cycleId:string,acto
        !==asMoney(money.availableMinor)||asMoney(money.availableMinor)<0n)
        throw fail(409,"Sổ công nợ gốc không cân bằng, cần đối soát trước.");
     const checks=await c.query<{unresolvedDisputes:number;
-      pendingCashRequests:number;uncompletedInvoices:number;
+      pendingCashRequests:number;pendingTransferMinor:string;uncompletedInvoices:number;
       currentProposals:number}>(`
+      WITH pending AS (${pendingCashProjection})
       SELECT
        (SELECT count(*)::int FROM sc009_dispute_states d
         WHERE d.group_id=$1 AND d.cycle_id=$2
           AND d.status IN('open','awaiting_reporter'))
          AS "unresolvedDisputes",
-       (SELECT count(*)::int FROM group_settlement_cycle_repayments cr
-        JOIN settlements s ON s.id=cr.settlement_id
-        WHERE cr.group_id=$1 AND cr.cycle_id=$2 AND s.status='pending')
-         AS "pendingCashRequests",
+       (SELECT count(*)::int FROM pending) AS "pendingCashRequests",
+       (SELECT coalesce(sum(amount::numeric),0)::text FROM pending) AS "pendingTransferMinor",
        (SELECT count(*)::int FROM group_settlement_cycle_snapshot_expenses se
         JOIN expenses e ON e.id=se.expense_id
         WHERE se.group_id=$1 AND se.cycle_id=$2 AND e.completed_at IS NULL)
@@ -282,26 +303,7 @@ export async function readCycleProgress(groupId:string,cycleId:string,actorId:st
   FROM sc009_dispute_states d
   WHERE d.group_id=$1 AND d.cycle_id=$2 AND d.status IN ('open','awaiting_reporter')
 ), pending AS (
-  SELECT s.id::text AS id,'cash' AS kind,s.debtor_id,s.creditor_id,s.initiated_by,
-    sum(a.amount_minor)::text AS amount
-  FROM group_settlement_cycle_snapshot_obligations src
-  JOIN settlement_allocations a ON a.obligation_id=src.obligation_id AND a.group_id=src.group_id
-  JOIN settlements s ON s.id=a.settlement_id AND s.group_id=src.group_id
-  WHERE src.group_id=$1 AND src.cycle_id=$2 AND s.status='pending'
-  GROUP BY s.id
-  UNION ALL
-  SELECT s.id::text,'cash',s.debtor_id,s.creditor_id,s.initiated_by,s.amount_minor::text
-  FROM group_settlement_cycle_repayments cr JOIN settlements s ON s.id=cr.settlement_id
-  WHERE cr.group_id=$1 AND cr.cycle_id=$2 AND s.status='pending'
-    AND NOT EXISTS (
-      SELECT 1 FROM group_settlement_cycle_snapshot_obligations src
-      JOIN settlement_allocations a ON a.obligation_id=src.obligation_id AND a.group_id=src.group_id
-      WHERE src.group_id=$1 AND src.cycle_id=$2 AND a.settlement_id=s.id
-    )
-  UNION ALL
-  SELECT ci.id::text,'bilateral',coalesce(ci.debtor_id,ci.party_low),coalesce(ci.creditor_id,ci.party_high),ci.initiated_by,ci.amount_minor::text
-  FROM group_settlement_bilateral_cash_intents ci
-  WHERE ci.group_id=$1 AND ci.cycle_id=$2 AND ci.status='pending'
+  ${pendingCashProjection}
 ), pairs AS (
   SELECT debtor_id,creditor_id,count(*) FILTER (WHERE blocked)::int AS blocked,
     coalesce(sum(outstanding_minor),0)::text AS outstanding,
