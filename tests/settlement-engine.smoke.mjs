@@ -346,9 +346,18 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     const managerPage=await req('GET',root.replace('/api','')+'/cycles/'+cycleId+'?view=settle&scope=all',undefined,a);
     assert.equal(managerPage.status,200,managerPage.text);
     assert.match(managerPage.text,/aria-label="Công nợ toàn nhóm"/);
-    const memberPage=await req('GET',root.replace('/api','')+'/cycles/'+cycleId+'?view=settle&scope=all',undefined,b);
-    assert.equal(memberPage.status,200,memberPage.text);
-    assert.doesNotMatch(memberPage.text,/aria-label="Công nợ toàn nhóm"/);
+    // b was explicitly granted settlement-manager rights earlier in this
+    // same fixture. Check both delegated manager and an ordinary member.
+    assert.equal((await req('GET',settings,undefined,b)).body.canManage,true);
+    const delegatedPage=await req('GET',root.replace('/api','')+'/cycles/'+cycleId+'?view=settle&scope=all',undefined,b);
+    assert.equal(delegatedPage.status,200,delegatedPage.text);
+    assert.match(delegatedPage.text,/aria-label="Công nợ toàn nhóm"/);
+    for(const ordinary of [fourth,third]){
+      assert.equal((await req('GET',settings,undefined,ordinary)).body.canManage,false);
+      const memberPage=await req('GET',root.replace('/api','')+'/cycles/'+cycleId+'?view=settle&scope=all',undefined,ordinary);
+      assert.equal(memberPage.status,200,memberPage.text);
+      assert.doesNotMatch(memberPage.text,/aria-label="Công nợ toàn nhóm"/);
+    }
     // The historic APIs cannot approve or commit a paired-cash document
     // until the actual other person has confirmed the transfer.
     const awaitingProposal=awaiting.body.current;
