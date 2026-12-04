@@ -371,8 +371,8 @@ function BatchCashPanel({groupId,cycleId,userId,people,enabled,serverRevision}:{
     void json<{pairs:BatchPairPreview[]}>(url,"GET",undefined,ctrl.signal)
       .then(x=>{if(!ctrl.signal.aborted){setPairs(x.pairs.filter(p=>
         p.debtorId===userId||p.creditorId===userId));setError("");}})
-      .catch(e=>{if(!ctrl.signal.aborted)
-        setError(e instanceof Error?e.message:"Không thể tải khoản nợ.");})
+      .catch(e=>{if(!ctrl.signal.aborted){setPairs([]);
+        setError(e instanceof Error?e.message:"Không thể tải khoản nợ.");}})
       .finally(()=>{if(!ctrl.signal.aborted){setLoadedKey(readKey);setLoading(false);}});
     return ()=>ctrl.abort();
   },[url,userId,readKey]);
