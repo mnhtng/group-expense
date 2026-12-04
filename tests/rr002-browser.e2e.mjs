@@ -888,7 +888,7 @@ async function scenario(engine,project,options,actors){
       await offlinePage.getByRole("button",{name:"Tạo khoản chi",exact:true}).click();
       await offlinePage.getByText("Lần lưu trước chưa rõ kết quả. Hãy xử lý yêu cầu cũ trước khi tạo khoản chi khác.",{exact:true}).waitFor();
       await offlinePage.getByRole("button",{name:"Kiểm tra và lưu lại yêu cầu trước",exact:true}).click();
-      await offlinePage.waitForURL("**/expenses/*");
+      await offlinePage.waitForURL(/\/expenses\/[0-9a-f-]{36}$/);
       assert.ok(!offlinePage.url().endsWith("/new"));
       const lostRows=await pool.query("SELECT total_minor::text FROM expenses WHERE group_id=$1 AND title='RR002 lost response'",[uiGroupId]);
       assert.deepEqual(lostRows.rows,[{total_minor:"12345"}]);
