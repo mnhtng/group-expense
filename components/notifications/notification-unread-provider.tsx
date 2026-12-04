@@ -20,11 +20,12 @@ export function NotificationUnreadProvider({children}:{children:ReactNode}){
     }catch{/* Keep last confirmed count until the next successful read. */}
   },[]);
   useEffect(()=>{
-    void refresh();
+    let mounted=true;
+    queueMicrotask(()=>{if(mounted)void refresh();});
     const timer=window.setInterval(()=>{if(document.visibilityState==="visible")void refresh();},25000);
     const focus=()=>void refresh();
     window.addEventListener("focus",focus);
-    return ()=>{window.clearInterval(timer);window.removeEventListener("focus",focus);active.current?.abort();};
+    return ()=>{mounted=false;window.clearInterval(timer);window.removeEventListener("focus",focus);active.current?.abort();};
   },[refresh,pathname]);
   return <UnreadContext.Provider value={{unread,refresh}}>{children}</UnreadContext.Provider>;
 }
