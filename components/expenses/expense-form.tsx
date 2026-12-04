@@ -20,6 +20,7 @@ export type StoredExpense = {
   items: { id: string; name: string; quantity: number; unitPriceMinor: string;
     shares: { userId: string; amountMinor: string }[] }[];
 };
+type CreateAttempt = {hash:string;key:string;body?:string};
 type Row = {
   key: string; name: string; quantity: string; unitPriceMinor: string;
   participants: string[]; mode: "equal" | "manual"; custom: Record<string, string>;
@@ -54,19 +55,63 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
   const savedForm = useRef(false);
-  const createRetry=useRef<{hash:string;key:string}|null>(null);
+  const createRetry=useRef<CreateAttempt|null>(null);
+  const [uncertain,setUncertain]=useState(false);
+  const [committedId,setCommittedId]=useState<string|null>(null);
   const [error, setError] = useState("");
   const [removeRowKey,setRemoveRowKey] = useState<string|null>(null);
   const isNewExpense=!recurring&&!expense;
   const retryStorage=creatorId?"expense-create-retry:"+creatorId+":"+groupId:null;
+  function readAttempt():CreateAttempt|null{
+    if(createRetry.current)return createRetry.current;
+    if(!retryStorage)return null;
+    try{
+      const value=JSON.parse(sessionStorage.getItem(retryStorage)??"null");
+      if(value&&typeof value.hash==="string"&&typeof value.key==="string")return value as CreateAttempt;
+    }catch{}
+    return null;
+  }
+  function clearAttempt(){
+    createRetry.current=null;setUncertain(false);
+    if(retryStorage){try{sessionStorage.removeItem(retryStorage);}catch{}}
+  }
+  function completeCreate(id:string){
+    savedForm.current=true;
+    setCommittedId(id);
+    clearAttempt();
+    setTitle("");setNotes("");setOccurredOn(todayVietnamISO());
+    setPayerId(members[0]?.id??"");setRows([nextRow(members)]);
+    setRemoveRowKey(null);setStep(0);setError("");
+    // Success is durable even if the browser cannot navigate. Do not permit
+    // another submit until the user explicitly starts a fresh form.
+    try{window.location.replace(`/groups/${groupId}/expenses/${id}`);}catch{}
+  }
+  async function recoverCreate(){
+    const prior=readAttempt();
+    if(!prior?.body||submitting.current)return;
+    submitting.current=true;setSaving(true);setError("");
+    try{
+      const response=await fetch(`/api/groups/${groupId}/expenses`,{
+        method:"POST",credentials:"same-origin",cache:"no-store",
+        headers:{"Content-Type":"application/json","Idempotency-Key":prior.key},
+        body:prior.body,signal:AbortSignal.timeout(25000),
+      });
+      const result=await response.json();
+      if(!response.ok||typeof result.id!=="string")throw Error(result?.error??"Chưa xác minh được yêu cầu cũ.");
+      completeCreate(result.id);
+    }catch(e){setUncertain(true);setError(e instanceof Error?e.message:"Chưa xác minh được yêu cầu cũ.");}
+    finally{submitting.current=false;setSaving(false);}
+  }
   useEffect(()=>{
     // A restored document may retain React state and refs after navigation.
     const restore=(event:PageTransitionEvent)=>{
       if(event.persisted&&savedForm.current)window.location.reload();
     };
     window.addEventListener("pageshow",restore);
-    return ()=>window.removeEventListener("pageshow",restore);
-  },[]);
+    let active=true;
+    queueMicrotask(()=>{if(active&&retryStorage){try{if(sessionStorage.getItem(retryStorage))setUncertain(true);}catch{}}});
+    return ()=>{active=false;window.removeEventListener("pageshow",restore);};
+  },[retryStorage]);
   function changeRow(key: string, update: Partial<Row>) {
     setRows(prev => prev.map(row => row.key === key ? { ...row, ...update } : row));
   }
@@ -76,7 +121,7 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
   }, 0n), [rows]);
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current) return;
+    if (submitting.current||committedId) return;
     if (!occurredOn) { setError("Ngày chi tiêu không hợp lệ. Nhập theo d/m/yyyy."); return; }
     if (!title.trim()) { setStep(0); setError("Nhập tên khoản chi."); return; }
     if(step===0){setStep(1);window.scrollTo({top:0});return;}
@@ -85,6 +130,7 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
     }
     submitting.current=true;
     let saved=false;
+    let existingAttempt=false;
     setSaving(true); setError("");
     const payload = {
       title, notes, occurredOn, payerId,
@@ -105,12 +151,15 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
       if(isNewExpense){
         const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(payload)));
         const hash=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,"0")).join("");
-        let prior=createRetry.current;
-        if(!prior&&retryStorage){
-          try{prior=JSON.parse(sessionStorage.getItem(retryStorage)??"null");}catch{}
+        const prior=readAttempt();
+        existingAttempt=Boolean(prior);
+        if(prior&&prior.hash!==hash){
+          setUncertain(true);
+          setError("Lần lưu trước chưa rõ kết quả. Hãy xử lý yêu cầu cũ trước khi tạo khoản chi khác.");
+          return;
         }
-        requestKey=prior?.hash===hash?prior.key:crypto.randomUUID();
-        createRetry.current={hash,key:requestKey};
+        requestKey=prior?.key??crypto.randomUUID();
+        createRetry.current={hash,key:requestKey,body:JSON.stringify(payload)};
         if(retryStorage){try{sessionStorage.setItem(retryStorage,JSON.stringify(createRetry.current));}catch{}}
       }
       const response = await fetch(path, {
@@ -118,6 +167,7 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
         headers: { "Content-Type": "application/json", ...(requestKey?{"Idempotency-Key":requestKey}:{}) },
         credentials: "same-origin",
         cache: "no-store",
+        signal: AbortSignal.timeout(25000),
         body:JSON.stringify(recurring
           ? (recurringRule
             ? {expectedVersion:recurringRule.version,rule:{
@@ -130,32 +180,32 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
       });
       const result = await response.json();
       if (!response.ok) {
+        // A first, definitive validation rejection cannot have committed.
+        if(isNewExpense&&!existingAttempt&&[400,401,403,404,422].includes(response.status))clearAttempt();
+        else if(isNewExpense)setUncertain(true);
         setError(result?.error ?? "Không thể lưu khoản chi.");
         return;
       }
+      if(isNewExpense&&typeof result.id!=="string")throw Error("Thiếu mã khoản chi đã lưu.");
       saved=true;
       savedForm.current=true;
-      if(isNewExpense){
-        createRetry.current=null;
-        if(retryStorage){try{sessionStorage.removeItem(retryStorage);}catch{}}
-        setTitle("");setNotes("");setOccurredOn(todayVietnamISO());
-        setPayerId(members[0]?.id??"");setRows([nextRow(members)]);
-        setRemoveRowKey(null);setStep(0);setError("");setSaving(false);
-        // Replace the actual document, not a potentially cached client route.
-        // A fresh visit cannot reuse the successful form or submitting guard.
-        window.location.replace(`/groups/${groupId}/expenses/${result.id}`);
-        return;
-      }
+      if(isNewExpense){completeCreate(result.id);return;}
       // Do not leave a successfully saved form in the browser back stack.
       router.replace(recurring
         ? `/groups/${groupId}/recurring`
         : `/groups/${groupId}/expenses/${result.id}`);
       router.refresh();
     } catch {
-      setError("Lỗi kết nối. Kiểm tra mạng rồi thử lại.");
-    } finally { setSaving(false);if(!saved)submitting.current=false; }
+      if(isNewExpense&&!saved&&createRetry.current)setUncertain(true);
+      setError(isNewExpense&&!saved&&createRetry.current?"Chưa rõ kết quả lưu. Hãy kiểm tra lại yêu cầu trước khi tạo khoản chi khác.":"Lỗi kết nối. Kiểm tra mạng rồi thử lại.");
+    } finally { setSaving(false);submitting.current=false; }
   }
 
+  if(committedId)return <section role="status" className="space-y-3 rounded-2xl border bg-card p-4">
+    <p className="font-medium">Đã lưu khoản chi thành công.</p>
+    <a className="block underline" href={`/groups/${groupId}/expenses/${committedId}`}>Xem khoản chi đã lưu</a>
+    <button type="button" className="app-action" onClick={()=>{savedForm.current=false;setCommittedId(null);}}>Tạo khoản chi mới</button>
+  </section>;
   return <form onSubmit={onSubmit} autoComplete="off" className="space-y-5 pb-8">
     <div className="app-segments" role="group" aria-label="Bước thêm khoản chi">
       <button type="button" aria-current={step===0?"step":undefined} className={`app-segment ${step===0?"app-segment-active":""}`} onClick={()=>setStep(0)}>Thông tin</button>
@@ -272,6 +322,11 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
       })}
     </div>
     }
+    {uncertain&&isNewExpense&&<section role="status" className="space-y-2 rounded-xl border p-3 text-sm">
+      <p>Chưa rõ kết quả lần lưu trước. Kiểm tra và gửi lại chính yêu cầu cũ nếu chưa được lưu; không tạo yêu cầu mới.</p>
+      <button type="button" disabled={saving} className="rounded-xl border px-3 py-2" onClick={()=>void recoverCreate()}>Kiểm tra và lưu lại yêu cầu trước</button>
+      <p className="app-caption">Nếu yêu cầu cũ thuộc phiên bản trước, nhập lại đúng nội dung ban đầu rồi lưu để kiểm tra.</p>
+    </section>}
     {error && <p role="alert" className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
     <div className="expense-save-footer flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-card p-4">
       {step===1&&<div><p className="text-xs text-muted-foreground">Tổng khoản chi</p>
