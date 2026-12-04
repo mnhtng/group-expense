@@ -14,6 +14,6 @@ export default async function NewExpensePage({ params }: {
   const members = await listMembers(groupId, user.id);
   return <main className="app-page space-y-5">
     <PageHeader title="Thêm khoản chi" backHref={`/groups/${groupId}`} backLabel={group.name}/>
-    <ExpenseForm key={`${user.id}:${groupId}:new`} groupId={groupId} members={members}/>
+    <ExpenseForm key={`${user.id}:${groupId}:new`} groupId={groupId} members={members} creatorId={user.id}/>
   </main>;
 }
