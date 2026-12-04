@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto";
 import {notFound} from "next/navigation";
 import {requireUser} from "@/lib/auth/session";
 import {getMemberRole,getGroupDetails,listMembers} from "@/lib/groups/service";
@@ -97,7 +98,7 @@ export default async function CycleDetailPage({params,searchParams}:{
       {progress?<SettlementCycleProgress progress={progress} base={base} userId={user.id} enabled={settings.effectiveEnabled} showAction={false}/>:<p className="app-caption">Chưa tải được chi tiết tiến độ. Hãy tải lại trang.</p>}
       <SegmentedNav documentNavigation label="Cách trả nợ" items={[{href:base+"?view=settle",label:"Bù nợ",active:mode==="bilateral"},{href:base+"?view=settle&mode=cash",label:"Trả tiền",active:mode==="cash"}]}/>
       {mode==="bilateral"&&settings.canManage&&<SegmentedNav documentNavigation label="Phạm vi bù nợ" items={[{href:base+"?view=settle",label:"Của tôi",active:!groupScope},{href:base+"?view=settle&scope=all",label:"Toàn nhóm",active:groupScope}]}/>}
-      {groupScope?(progress?<ManagedCyclePairs pairs={progress.managedPairs}/>:<p role="alert">Không tải được công nợ toàn nhóm.</p>):<SettlementCycleFinancePanel groupId={groupId} cycleId={cycleId} currentUserId={user.id} currentUserName={me} counterparts={people}
+      {groupScope?(progress?<ManagedCyclePairs pairs={progress.managedPairs}/>:<p role="alert">Không tải được công nợ toàn nhóm.</p>):<SettlementCycleFinancePanel groupId={groupId} cycleId={cycleId} currentUserId={user.id} currentUserName={me} counterparts={people} serverRevision={createHash("sha256").update(JSON.stringify({progress,enabled:settings.effectiveEnabled})).digest("hex")}
         requestedEnabled={settings.requestedEnabled} bilateralEnabled={settings.requestedBilateralNetting} financialEngineEnabled={settings.effectiveEnabled} mode={mode}/>}
     </>}
     {locked&&view==="check"&&source&&<>
