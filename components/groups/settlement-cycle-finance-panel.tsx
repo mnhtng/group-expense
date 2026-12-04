@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import {CycleViewLink} from "@/components/ui/app-screen";
 import {useRouter} from "next/navigation";
 import {useEffect,useRef,useState} from "react";
 import type {BilateralProposalPreview} from "@/lib/settlement-cycles/proposals";
@@ -204,10 +205,10 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
         onClick={()=>void run("reject")}
         className="min-h-12 rounded-xl border px-4 text-sm">Từ chối</button>}
     </div>}
-    <Link href={"/groups/"+groupId+"/cycles/"+cycleId+"?view=sources"}
+    <CycleViewLink href={"/groups/"+groupId+"/cycles/"+cycleId+"?view=sources"}
       className="flex min-h-11 items-center text-sm text-muted-foreground underline underline-offset-4">
       Xem hóa đơn trong kỳ
-    </Link>
+    </CycleViewLink>
     {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
   </div>;
 }
@@ -396,8 +397,8 @@ function BatchCashPanel({groupId,cycleId,userId,people,enabled}:{
         {BigInt(p.pendingMinor)>0n&&<p className="text-xs text-amber-700 dark:text-amber-300">
           Đang chờ: {money(p.pendingMinor)}
         </p>}
-        {opposite&&<Link className="block text-sm underline"
-          href={"/groups/"+groupId+"/cycles/"+cycleId+"?view=settle"}>Bù nợ trước</Link>}
+        {opposite&&<CycleViewLink className="block text-sm underline"
+          href={"/groups/"+groupId+"/cycles/"+cycleId+"?view=settle"}>Bù nợ trước</CycleViewLink>}
         <button type="button" disabled={!enabled||Boolean(sending)}
           onClick={()=>void pay(p)}
           className="min-h-12 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">
