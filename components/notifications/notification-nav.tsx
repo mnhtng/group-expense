@@ -16,7 +16,7 @@ export function NotificationNav(){
   const {unread}=useNotificationUnread();
   const path=usePathname();
 
-  return <nav aria-label="Điều hướng chính" className="app-bottom-nav fixed inset-x-0 bottom-0 z-40
+  return <nav aria-label="Điều hướng chính" className="app-bottom-nav relative z-40 shrink-0
     border-t border-border/70 bg-background/95 shadow-[0_-8px_30px_rgba(0,0,0,0.035)]
     backdrop-blur-xl supports-[backdrop-filter]:bg-background/85"
     style={{paddingBottom:"var(--app-tabbar-safe-bottom)"}}>
