@@ -7,6 +7,7 @@ import {getSettlementCycleById} from "@/lib/settlement-cycles/lifecycle";
 import {readCycleSources} from "@/lib/settlement-cycles/ui-read";
 import {readCycleProgress} from "@/lib/settlement-cycles/reconciliation";
 import {AutomaticZeroReconciliation} from "@/components/groups/automatic-zero-reconciliation";
+import {ManagedCyclePairs} from "@/components/groups/managed-cycle-pairs";
 import {SettlementCycleProgress} from "@/components/groups/settlement-cycle-progress";
 import {formatDateDMY,formatDateTimeDMY} from "@/lib/date-format";
 import {addCalendarDays} from "@/lib/settlement-cycles/calendar";
@@ -18,7 +19,7 @@ import {SettlementCycleOpsPanel} from "@/components/groups/settlement-cycle-ops-
 import {ActionLink,GroupedList,NavigationRow,PageHeader,SegmentedNav} from "@/components/ui/app-screen";
 const titles={overview:"Quyết toán",sources:"Khoản trong kỳ",settle:"Trả nợ",check:"Kiểm tra & trao đổi",snapshot:"Số liệu đã chốt",late:"Khoản nhập muộn"};
 export default async function CycleDetailPage({params,searchParams}:{
-  params:Promise<{groupId:string;cycleId:string}>;searchParams:Promise<{page?:string;view?:string;mode?:string;panel?:string}>;
+  params:Promise<{groupId:string;cycleId:string}>;searchParams:Promise<{page?:string;view?:string;mode?:string;panel?:string;scope?:string}>;
 }){
   const {groupId,cycleId}=await params,q=await searchParams;
   const view=(q.view&&Object.hasOwn(titles,q.view)?q.view:q.page?"sources":"overview") as keyof typeof titles;
@@ -33,6 +34,7 @@ export default async function CycleDetailPage({params,searchParams}:{
   const people=members.filter(x=>x.id!==user.id).map(x=>({id:x.id,name:x.name}));
   const me=members.find(x=>x.id===user.id)?.name??"Bạn";
   const mode=q.mode==="cash"?"cash":"bilateral";
+  const groupScope=mode==="bilateral"&&settings.canManage&&q.scope==="all";
   const panel=q.panel==="disputes"||q.panel==="history"?q.panel:"report";
   return <main className="app-page space-y-6">
     <PageHeader title={titles[view]} context={group.name} backHref={view==="overview"?`/groups/${groupId}/cycles`:base} backLabel={view==="overview"?"Các kỳ":"Quyết toán"}/>
@@ -93,8 +95,9 @@ export default async function CycleDetailPage({params,searchParams}:{
     {locked&&view==="settle"&&!selected.settlementCompletedAt&&<>
       {progress?<SettlementCycleProgress progress={progress} base={base} userId={user.id} enabled={settings.effectiveEnabled} showAction={false}/>:<p className="app-caption">Chưa tải được chi tiết tiến độ. Hãy tải lại trang.</p>}
       <SegmentedNav label="Cách trả nợ" items={[{href:base+"?view=settle",label:"Bù nợ",active:mode==="bilateral"},{href:base+"?view=settle&mode=cash",label:"Trả tiền",active:mode==="cash"}]}/>
-      <SettlementCycleFinancePanel groupId={groupId} cycleId={cycleId} currentUserId={user.id} currentUserName={me} counterparts={people}
-        requestedEnabled={settings.requestedEnabled} bilateralEnabled={settings.requestedBilateralNetting} financialEngineEnabled={settings.effectiveEnabled} mode={mode}/>
+      {mode==="bilateral"&&settings.canManage&&<SegmentedNav label="Phạm vi bù nợ" items={[{href:base+"?view=settle",label:"Của tôi",active:!groupScope},{href:base+"?view=settle&scope=all",label:"Toàn nhóm",active:groupScope}]}/>}
+      {groupScope?(progress?<ManagedCyclePairs pairs={progress.managedPairs}/>:<p role="alert">Không tải được công nợ toàn nhóm.</p>):<SettlementCycleFinancePanel groupId={groupId} cycleId={cycleId} currentUserId={user.id} currentUserName={me} counterparts={people}
+        requestedEnabled={settings.requestedEnabled} bilateralEnabled={settings.requestedBilateralNetting} financialEngineEnabled={settings.effectiveEnabled} mode={mode}/>}
     </>}
     {locked&&view==="check"&&source&&<>
       <SegmentedNav label="Kiểm tra kỳ" items={[{href:base+"?view=check",label:"Tổng kết",active:panel==="report"},{href:base+"?view=check&panel=disputes",label:"Trao đổi",active:panel==="disputes"},{href:base+"?view=check&panel=history",label:"Lịch sử",active:panel==="history"}]}/>

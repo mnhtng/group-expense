@@ -19,7 +19,7 @@ test("cycle progress uses the existing active-member repeatable read guard and n
 test("progress checks pending requests, invoices and both bilateral blockers",()=>{
   for(const source of ["group_settlement_cycle_snapshot_expenses","group_settlement_cycle_repayments",
     "group_settlement_bilateral_cash_intents","group_settlement_bilateral_heads","sc009_dispute_states"])
-    assert.ok(projection.includes(source));
+    assert.ok(reconciliation.includes(source));
   assert.match(projection,/s\.status='pending'/);
   assert.match(projection,/AS "personalDone"/);
   assert.match(projection,/\$3 IN \(p\.debtor_id,p\.creditor_id\)/);

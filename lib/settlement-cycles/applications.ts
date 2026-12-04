@@ -208,6 +208,15 @@ export async function applyBilateralNoncash(groupId:string,cycleId:string,
         [id,proposalId,groupId,cycleId,p.partyLow,p.partyHigh,actorId,
           input.requestKey,digest,p.fingerprint,p.snapshotFingerprint,
           p.version,p.amount,automatic?"automatic_zero":"approved"]);
+      // The existing trigger suppresses self-notices. A system setoff must
+      // also notify the participant whose visit triggered reconciliation.
+      // The existing event key deduplicates this notification on retry.
+      if(automatic&&(actorId===p.partyLow||actorId===p.partyHigh)){
+        await client.query(`SELECT sc009_emit_notice($1,$2,$3,NULL::text,$4,
+          'setoff_applied','Đã tự động bù trừ 0đ',
+          'Hai khoản nợ đối ứng bằng nhau đã được cấn trừ tự động; không chuyển tiền.',$5)`,
+          [groupId,cycleId,actorId,`auto-zero:${id}`,`/groups/${groupId}/cycles/${cycleId}`]);
+      }
       const inserted=await client.query(`
         INSERT INTO group_settlement_bilateral_application_allocations
           (application_id,proposal_id,group_id,cycle_id,obligation_id,

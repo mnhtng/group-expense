@@ -25,7 +25,7 @@ async function json<T>(url:string,method="GET",data?:Record<string,unknown>,
 }
 function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
   groupId:string;cycleId:string;me:string;member:Member;people:Member[];
-  enabled:boolean;onUpdated:()=>void;
+  enabled:boolean;onUpdated:(message?:string)=>void;
 }){
   const router=useRouter(),other=member.id;
   const root=endpoint(groupId,cycleId);
@@ -48,10 +48,10 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
       .finally(()=>{if(!ctrl.signal.aborted)setLoading(false);});
     return ()=>ctrl.abort();
   },[root,me,other,revision]);
-  const reload=()=>{
+  const reload=(message?:string)=>{
     setLoading(true);
     setRevision(v=>v+1);
-    onUpdated();
+    onUpdated(message);
     router.refresh();
   };
   const run=async(action:"start"|"confirm"|"reject"|"cancel")=>{
@@ -68,7 +68,7 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
         expectedVersion:proposal.currentVersion,requestKey,
       });
       retryKey.current=null;
-      reload();
+      reload(action==="start"?"Đã gửi yêu cầu mới. Chờ bên đối ứng xác nhận.":action==="confirm"?"Đã xác nhận thanh toán.":action==="reject"?"Đã từ chối yêu cầu. Công nợ chưa thay đổi.":"Đã hủy yêu cầu.");
     }catch(e){
       if(e&&typeof e==="object"&&"status" in e&&e.status===409){
         retryKey.current=null;
@@ -101,7 +101,7 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
         if(!request)throw Error("Khoản thanh toán không thuộc kỳ này.");
         await json("/api/groups/"+groupId+"/settlements/"+request.id,"PATCH",{action});
       }
-      reload();
+      reload(action==="start"?"Đã gửi yêu cầu mới. Chờ bên đối ứng xác nhận.":action==="confirm"?"Đã xác nhận thanh toán.":action==="reject"?"Đã từ chối yêu cầu. Công nợ chưa thay đổi.":"Đã hủy yêu cầu.");
     }catch(e){
       if(e&&typeof e==="object"&&"status" in e&&e.status===409){cashRetryKey.current=null;reload();}
       setError(e instanceof Error?e.message:"Không thể xử lý. Hãy thử lại.");
@@ -110,7 +110,7 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
   if(loading)return <p role="status" className="py-3 text-sm text-muted-foreground">Đang tải…</p>;
   if(!proposal)return <div role="alert" className="space-y-2 text-sm">
     <p>{error||"Không tải được."}</p>
-    <button type="button" onClick={reload} className="min-h-11 underline">Thử lại</button>
+    <button type="button" onClick={()=>reload()} className="min-h-11 underline">Thử lại</button>
   </div>;
   const p=summarizeBilateralPreview(proposal);
   const intent=proposal.cashIntent;
@@ -161,11 +161,12 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
       </p>
 
     </div>}
-    {!pending&&p.oneWay&&BigInt(p.remainingDueMinor)>0n&&BigInt(p.pendingMinor)===0n&&p.remainingDebtorId&&
+    {!pending&&p.oneWay&&BigInt(p.remainingDueMinor)>0n&&BigInt(p.pendingMinor)===0n&&proposal.pendingCashRequests.length===0&&p.remainingDebtorId&&
       <button type="button" disabled={saving||!enabled} onClick={()=>void runOneWay("start")}
         className="min-h-12 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">
         {saving?"Đang xử lý…":p.remainingDebtorId===me?"Đã chuyển tiền":"Đã nhận tiền"}
       </button>}
+    {!pending&&p.oneWay&&BigInt(p.remainingDueMinor)>0n&&BigInt(p.pendingMinor)===0n&&proposal.pendingCashRequests.length===0&&<p className="app-caption">Tạo yêu cầu thanh toán mới; chỉ hoàn tất sau khi người còn lại xác nhận.</p>}
     {!pending&&proposal.pendingCashRequests.map(request=><div key={request.id} className="space-y-2 rounded-xl border p-3">
       <p className="text-sm font-medium">{money(request.amountMinor)} · {request.initiatedBy===me?"Chờ "+member.name+" xác nhận":"Chờ bạn xác nhận"}</p>
       {!request.withinCycle?<Link href={"/groups/"+groupId+"/settlements/"+request.id} className="text-sm underline">Xem khoản thanh toán nhiều kỳ</Link>:
@@ -220,6 +221,7 @@ function BilateralPairList({groupId,cycleId,me,counterparts,people,enabled}:{
   const [quickOther,setQuickOther]=useState("");
   const [busy,setBusy]=useState(true);
   const [failed,setFailed]=useState(0);
+  const [feedback,setFeedback]=useState("");
   const [revision,setRevision]=useState(0);
   const name=(id:string)=>people.find(p=>p.id===id)?.name??"Thành viên";
   useEffect(()=>{
@@ -252,9 +254,10 @@ function BilateralPairList({groupId,cycleId,me,counterparts,people,enabled}:{
       }).finally(()=>{if(!ctrl.signal.aborted)setBusy(false);});
     return ()=>ctrl.abort();
   },[groupId,cycleId,me,counterparts,revision]);
-  const refresh=()=>{setBusy(true);setRevision(v=>v+1);};
+  const refresh=(message?:string)=>{setFeedback(message??"");setBusy(true);setRevision(v=>v+1);};
   const visible=quickOther?cards.filter(x=>x.member.id===quickOther):cards;
   return <div className="space-y-3">
+    {feedback&&<p role="status" className="rounded-xl bg-secondary p-3 text-sm">{feedback}</p>}
     <label htmlFor="cycle-pair-member" className="block text-sm font-medium">Chọn người</label>
     <select id="cycle-pair-member" value={quickOther}
       onChange={e=>{setQuickOther(e.target.value);setSelected(e.target.value||null);}}
@@ -265,7 +268,7 @@ function BilateralPairList({groupId,cycleId,me,counterparts,people,enabled}:{
     </select>
     {busy&&<p role="status" className="text-sm text-muted-foreground">Đang tải công nợ…</p>}
     {!busy&&failed>0&&<p role="alert" className="text-sm">
-      Không tải được {failed} cặp. <button type="button" className="underline" onClick={refresh}>Thử lại</button>
+      Không tải được {failed} cặp. <button type="button" className="underline" onClick={()=>refresh()}>Thử lại</button>
     </p>}
     {!busy&&visible.length===0&&failed===0&&<p className="rounded-xl bg-secondary p-3 text-sm">
       {quickOther?"Không có công nợ với người này.":"Không còn cặp công nợ trong kỳ."}

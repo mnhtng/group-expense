@@ -253,6 +253,10 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
       JOIN group_settlement_bilateral_proposals p ON p.id=app.proposal_id
       WHERE app.group_id=$1 AND app.origin='automatic_zero'`,[groupId]);
     assert.deepEqual(autoProof.rows,[{origin:'automatic_zero',flow_origin:'automatic_zero',approvals:0}]);
+    const autoNotices=await owner.query(`
+      SELECT recipient_id FROM notifications WHERE group_id=$1 AND cycle_id=$2
+      AND kind='setoff_applied' AND event_key LIKE 'auto-zero:%' ORDER BY recipient_id`,[groupId,cycleId]);
+    assert.deepEqual(autoNotices.rows.map(row=>row.recipient_id).sort(),[b.id,third.id].sort());
     const zeroAfter=await req('GET',zeroUrl,undefined,b);
     assert.equal(zeroAfter.status,200,zeroAfter.text);
     assert.equal(zeroAfter.body.cashStatus.remainingMinor,'0');
@@ -280,8 +284,22 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     const available=await req('GET',repayUrl,undefined,fourth);
     const onePair=available.body.pairs.find(p=>p.debtorId===fourth.id&&p.creditorId===a.id);
     assert.equal(onePair.availableMinor,'6000');
+    // Receiver can initiate a fresh claim; a rejected request must remain terminal.
+    const rejectedStart=await req('POST',repayUrl,{expectedCycleVersion:3,requestKey:randomUUID(),
+      debtorId:fourth.id,creditorId:a.id,expectedFingerprint:onePair.fingerprint},a);
+    assert.equal(rejectedStart.status,201,rejectedStart.text);
+    const rejectedPath=root+'/settlements/'+rejectedStart.body.id;
+    assert.equal((await req('PATCH',rejectedPath,{action:'confirm'},third)).status,403);
+    assert.equal((await req('PATCH',rejectedPath,{action:'reject'},fourth)).status,200);
+    assert.equal((await req('PATCH',rejectedPath,{action:'confirm'},fourth)).status,409);
+    const afterReject=await req('GET',oneWayUrl,undefined,a);
+    assert.equal(afterReject.body.cashStatus.remainingMinor,'6000');
+    assert.equal(afterReject.body.pendingCashRequests.length,0);
+    const freshAvailable=await req('GET',repayUrl,undefined,fourth);
+    const freshPair=freshAvailable.body.pairs.find(p=>p.debtorId===fourth.id&&p.creditorId===a.id);
     const oneStart=await req('POST',repayUrl,{expectedCycleVersion:3,requestKey:randomUUID(),
-      debtorId:fourth.id,creditorId:a.id,expectedFingerprint:onePair.fingerprint},fourth);
+      debtorId:fourth.id,creditorId:a.id,expectedFingerprint:freshPair.fingerprint},fourth);
+    assert.notEqual(oneStart.body.id,rejectedStart.body.id);
     assert.equal(oneStart.status,201,oneStart.text);
     const onePending=await req('GET',oneWayUrl,undefined,a);
     assert.equal(onePending.body.pendingCashRequests.length,1);
@@ -320,6 +338,26 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     assert.equal(awaiting.body.cashStatus.paidMinor,'0');
     assert.equal(awaiting.body.cashIntent.status,'pending');
     assert.equal(awaiting.body.cashIntent.initiatedBy,a.id);
+    const waitingReport=await req('GET',cycles+'/'+cycleId+'/reconciliation',undefined,a);
+    assert.equal(waitingReport.status,200,waitingReport.text);
+    assert.equal(waitingReport.body.pendingTransferMinor,'4000');
+    assert.equal(waitingReport.body.pendingCashMinor,'0','unconfirmed paired cash is not an ordinary cash reservation');
+    assert.equal(waitingReport.body.pendingCashRequests,1);
+    const managerPage=await req('GET',root.replace('/api','')+'/cycles/'+cycleId+'?view=settle&scope=all',undefined,a);
+    assert.equal(managerPage.status,200,managerPage.text);
+    assert.match(managerPage.text,/aria-label="Công nợ toàn nhóm"/);
+    // b was explicitly granted settlement-manager rights earlier in this
+    // same fixture. Check both delegated manager and an ordinary member.
+    assert.equal((await req('GET',settings,undefined,b)).body.canManage,true);
+    const delegatedPage=await req('GET',root.replace('/api','')+'/cycles/'+cycleId+'?view=settle&scope=all',undefined,b);
+    assert.equal(delegatedPage.status,200,delegatedPage.text);
+    assert.match(delegatedPage.text,/aria-label="Công nợ toàn nhóm"/);
+    for(const ordinary of [fourth,third]){
+      assert.equal((await req('GET',settings,undefined,ordinary)).body.canManage,false);
+      const memberPage=await req('GET',root.replace('/api','')+'/cycles/'+cycleId+'?view=settle&scope=all',undefined,ordinary);
+      assert.equal(memberPage.status,200,memberPage.text);
+      assert.doesNotMatch(memberPage.text,/aria-label="Công nợ toàn nhóm"/);
+    }
     // The historic APIs cannot approve or commit a paired-cash document
     // until the actual other person has confirmed the transfer.
     const awaitingProposal=awaiting.body.current;
@@ -405,7 +443,7 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     assert.equal(madeZero.status,201,madeZero.text);
     const zeroCycle=madeZero.body.cycle.id;
     assert.equal((await req('POST',cycles+'/'+zeroCycle+'/review',{expectedVersion:1},a)).status,200);
-    for(const [payer,participant] of [[b,third],[third,b]]){
+    for(const [payer,participant] of [[a,third],[third,a]]){
       const bill=await req('POST',root+'/expenses',{title:'SC033 zero lock',occurredOn:date(-5),payerId:payer.id,
         items:[{name:'Equal original source',quantity:1,unitPriceMinor:'8000',participants:[participant.id]}]},payer);
       assert.equal(bill.status,201,bill.text);
@@ -430,6 +468,11 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
       JOIN expenses e ON e.id=src.expense_id WHERE src.cycle_id=$1`,[zeroCycle]);
     assert.equal(zeroLockBalances.rows.length,2);
     assert.ok(zeroLockBalances.rows.every(row=>row.outstanding_minor==='0'&&row.completed_at));
+    const lockNotices=await owner.query(`
+      SELECT recipient_id FROM notifications WHERE group_id=$1 AND cycle_id=$2
+      AND kind='setoff_applied' AND event_key LIKE 'auto-zero:%'`,[groupId,zeroCycle]);
+    assert.deepEqual(lockNotices.rows.map(row=>row.recipient_id).sort(),[a.id,third.id].sort(),
+      'system setoff also notifies the participant who sealed the cycle');
     assert.equal((await req('POST',cycles+'/'+zeroCycle+'/automatic-zero',undefined,b)).body.applied,0);
     for(const[name,sql]of FINANCIAL_AUDIT_QUERIES)assert.equal((await owner.query(sql)).rows.length,0,name);
     assert.equal((await req('PATCH',activation,{

@@ -296,6 +296,8 @@ async function scenario(engine,project,options,actors){
     await owner.page.getByLabel("Ghi chú",{exact:true}).fill("Giữ nội dung khi đổi bước");
     await owner.page.getByRole("button",{name:"Tiếp",exact:true}).click();
     await owner.page.getByLabel("Tên món 1",{exact:true}).fill("Bữa tối");
+    assert.equal(await owner.page.getByLabel("Đơn giá (VND)",{exact:true}).inputValue(),"");
+    assert.equal(await owner.page.getByLabel("Đơn giá (VND)",{exact:true}).getAttribute("placeholder"),null);
     await owner.page.getByLabel("Đơn giá (VND)",{exact:true}).fill("100001");
     await owner.page.getByRole("button",{name:"Thông tin",exact:true}).click();
     assert.equal(await owner.page.getByLabel("Tên khoản chi",{exact:true}).inputValue(),"RR002 chia tiền lẻ");
@@ -323,6 +325,14 @@ async function scenario(engine,project,options,actors){
       await capture(owner.page,project,"mobile-expense");
       await owner.page.setViewportSize(viewport);
     }
+
+    await owner.page.goto(ORIGIN+"/groups/"+uiGroupId+"/expenses/new");
+    assert.equal(await owner.page.getByLabel("Tên khoản chi",{exact:true}).inputValue(),"");
+    await owner.page.getByLabel("Tên khoản chi",{exact:true}).fill("Fresh form test");
+    await owner.page.getByRole("button",{name:"Tiếp",exact:true}).click();
+    assert.equal(await owner.page.getByLabel("Tên món 1",{exact:true}).inputValue(),"");
+    assert.equal(await owner.page.getByLabel("Đơn giá (VND)",{exact:true}).inputValue(),"");
+    assert.match(await owner.page.getByText("Tổng khoản chi",{exact:true}).locator("..").innerText(),/0\s*₫/);
 
     const made=await must(owner,"POST","/api/groups",{
       name:"RR002 isolated synthetic group"},201);
