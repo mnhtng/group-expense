@@ -7,7 +7,7 @@ import { NotificationNav } from "@/components/notifications/notification-nav";
 
 async function AuthenticatedContent({ children }: { children: React.ReactNode }) {
   const user=await requireUser();
-  return <NotificationUnreadProvider key={user.id}><div className="app-shell min-h-dvh">
+  return <NotificationUnreadProvider key={user.id}><div className="app-shell">
     <NotificationBootstrap/>
     <div className="app-content" id="app-content">{children}</div>
     <NotificationNav/>
