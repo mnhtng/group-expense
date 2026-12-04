@@ -881,19 +881,23 @@ async function scenario(engine,project,options,actors){
         await route.abort("failed");
       });
       await offlinePage.goto(ORIGIN+"/groups/"+uiGroupId+"/expenses/new");
-      await offlinePage.locator('form[data-ready="true"]').waitFor();
-      await offlinePage.getByLabel("Tên khoản chi",{exact:true}).fill("RR002 lost response");
-      await offlinePage.getByRole("button",{name:"Tiếp",exact:true}).click();
-      await offlinePage.getByLabel("Tên món 1",{exact:true}).fill("Original payload");
-      await offlinePage.getByLabel("Đơn giá (VND)",{exact:true}).fill("12345");
-      await offlinePage.getByRole("button",{name:"Tạo khoản chi",exact:true}).click();
-      await offlinePage.getByRole("button",{name:"Kiểm tra và lưu lại yêu cầu trước",exact:true}).waitFor();
+      // Next may retain hidden route trees; assert exactly one interactive
+      // form and scope every action to that form, never a hidden SSR copy.
+      const recoveryForm=offlinePage.locator('form[data-ready="true"]:visible');
+      await recoveryForm.waitFor();
+      assert.equal(await recoveryForm.count(),1,"only one hydrated create form may be visible");
+      await recoveryForm.getByLabel("Tên khoản chi",{exact:true}).fill("RR002 lost response");
+      await recoveryForm.getByRole("button",{name:"Tiếp",exact:true}).click();
+      await recoveryForm.getByLabel("Tên món 1",{exact:true}).fill("Original payload");
+      await recoveryForm.getByLabel("Đơn giá (VND)",{exact:true}).fill("12345");
+      await recoveryForm.getByRole("button",{name:"Tạo khoản chi",exact:true}).click();
+      await recoveryForm.getByRole("button",{name:"Kiểm tra và lưu lại yêu cầu trước",exact:true}).waitFor();
       assert.equal(lostCommit,1);
       await offlinePage.unroute(expenseMatcher);
-      await offlinePage.getByLabel("Đơn giá (VND)",{exact:true}).fill("23456");
-      await offlinePage.getByRole("button",{name:"Tạo khoản chi",exact:true}).click();
-      await offlinePage.getByText("Lần lưu trước chưa rõ kết quả. Hãy xử lý yêu cầu cũ trước khi tạo khoản chi khác.",{exact:true}).waitFor();
-      await offlinePage.getByRole("button",{name:"Kiểm tra và lưu lại yêu cầu trước",exact:true}).click();
+      await recoveryForm.getByLabel("Đơn giá (VND)",{exact:true}).fill("23456");
+      await recoveryForm.getByRole("button",{name:"Tạo khoản chi",exact:true}).click();
+      await recoveryForm.getByText("Lần lưu trước chưa rõ kết quả. Hãy xử lý yêu cầu cũ trước khi tạo khoản chi khác.",{exact:true}).waitFor();
+      await recoveryForm.getByRole("button",{name:"Kiểm tra và lưu lại yêu cầu trước",exact:true}).click();
       await offlinePage.waitForURL(/\/expenses\/[0-9a-f-]{36}$/);
       assert.ok(!offlinePage.url().endsWith("/new"));
       const lostRows=await pool.query("SELECT total_minor::text FROM expenses WHERE group_id=$1 AND title='RR002 lost response'",[uiGroupId]);
@@ -916,7 +920,7 @@ async function scenario(engine,project,options,actors){
       const noticeMatcher=url=>new URL(url).pathname==="/api/notifications";
       let interceptedStale=false;
       await offlinePage.route(noticeMatcher,async route=>{
-        if(interceptedStale){await route.continue();return;}
+        if(interceptedStale){await staleGate;await route.continue();return;}
         interceptedStale=true;
         const prior=await route.fetch();
         staleStarted();
@@ -927,7 +931,11 @@ async function scenario(engine,project,options,actors){
         await offlinePage.evaluate(()=>window.dispatchEvent(new Event("focus")));
         await Promise.race([staleSeen,sleep(10000).then(()=>{throw Error("stale feed not intercepted");})]);
         await offlinePage.getByRole("button",{name:"Đọc tất cả",exact:true}).click();
+        // All feed GETs are held; the mutation response itself must update
+        // both counters before any subsequent list refresh can complete.
         await offlinePage.getByText("0 chưa đọc",{exact:true}).waitFor();
+        assert.equal(await offlinePage.getByLabel(/thông báo chưa đọc/).count(),0);
+        assert.ok(offlinePage.url().endsWith("/activity"));
         releaseStale();
         assert.equal((await must(owner,"GET","/api/notifications?limit=20")).unreadCount,0);
         assert.equal(await offlinePage.getByLabel(/thông báo chưa đọc/).count(),0);
