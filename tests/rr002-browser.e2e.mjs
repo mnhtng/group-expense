@@ -368,7 +368,7 @@ async function scenario(engine,project,options,actors){
         expectedVersion:1,requestedEnabled:true,
         requestedBilateralNetting:true});
     await owner.page.goto(ORIGIN+"/groups/"+groupId+"/manage?section=cycle");
-    await owner.page.getByRole("heading",{name:"Quyết toán",exact:true}).waitFor();
+    await owner.page.getByRole("heading",{name:"Cấu hình quyết toán",exact:true}).waitFor();
     assert.equal(await owner.page.getByRole("checkbox",{
       name:/Bật quyết toán/
     }).isChecked(),true);
@@ -379,7 +379,7 @@ async function scenario(engine,project,options,actors){
     await noHorizontalOverflow(owner.page,project+" manage");
     await admin.page.goto(ORIGIN+"/groups/"+groupId+"/manage?section=cycle");
     assert.equal(await admin.page.getByRole("heading",{
-      name:"Quyết toán",exact:true}).count(),0,
+      name:"Cấu hình quyết toán",exact:true}).count(),0,
       "Group admin cannot manage cycle rights without explicit delegation");
 
     // Backdated manual schedule is a synthetic CI-only fixture. The real
