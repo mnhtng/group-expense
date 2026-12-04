@@ -1,3 +1,4 @@
+import {revalidatePath} from "next/cache";
 import {NextResponse} from "next/server";
 import {withAuthenticatedApi} from "@/lib/security/api-guards";
 import {settlementBody,settlementError} from "@/lib/settlement-cycles/http";
@@ -22,6 +23,10 @@ export const PATCH=withAuthenticatedApi<Context>(async(request,{params},user)=>{
       expectedEnabled:body.expectedEnabled as boolean,
       expectedSettingsVersion:body.expectedSettingsVersion as number,
     });
+    const {groupId}=await params;
+    revalidatePath(`/groups/${groupId}/manage`);
+    revalidatePath(`/groups/${groupId}/cycles`);
+    revalidatePath("/groups/[groupId]/cycles/[cycleId]","page");
     return NextResponse.json(result);
   }catch(error){return settlementError(error);}
 });
