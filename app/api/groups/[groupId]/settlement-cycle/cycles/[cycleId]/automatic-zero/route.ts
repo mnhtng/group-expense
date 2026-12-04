@@ -12,7 +12,7 @@ export const POST=withAuthenticatedApi<Context>(async(request,{params},user)=>{
       return NextResponse.json({error:"Nguồn yêu cầu không hợp lệ."},{status:403});
     const {groupId,cycleId}=await params;
     const result=await settleAutomaticZeroPairs(groupId,cycleId,user.id);
-    if(result.applied>0||result.completed){
+    if(result.applied>0||result.completed||("invoicesCompleted" in result&&typeof result.invoicesCompleted==="number"&&result.invoicesCompleted>0)){
       revalidatePath(`/groups/${groupId}/cycles/${cycleId}`);
       revalidatePath(`/groups/${groupId}/cycles`);
     }
