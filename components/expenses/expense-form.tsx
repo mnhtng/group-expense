@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { InlineConfirmation } from "@/components/ui/inline-confirmation";
 import { OptionalNoteField } from "@/components/ui/optional-note-field";
 import { DateDMYInput } from "@/components/ui/date-dmy-input";
@@ -203,7 +204,7 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
 
   if(committedId)return <section role="status" className="space-y-3 rounded-2xl border bg-card p-4">
     <p className="font-medium">Đã lưu khoản chi thành công.</p>
-    <a className="block underline" href={`/groups/${groupId}/expenses/${committedId}`}>Xem khoản chi đã lưu</a>
+    <Link className="block underline" href={`/groups/${groupId}/expenses/${committedId}`}>Xem khoản chi đã lưu</Link>
     <button type="button" className="app-action" onClick={()=>{savedForm.current=false;setCommittedId(null);}}>Tạo khoản chi mới</button>
   </section>;
   return <form onSubmit={onSubmit} autoComplete="off" className="space-y-5 pb-8">
