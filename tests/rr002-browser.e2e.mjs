@@ -291,6 +291,7 @@ async function scenario(engine,project,options,actors){
       "INSERT INTO group_members(group_id,user_id,role) VALUES($1,$2,'member')",
       [uiGroupId,member.id]);
     await owner.page.getByRole("link",{name:"Thêm khoản",exact:true}).click();
+    await owner.page.locator('form[data-ready="true"]').waitFor();
     await owner.page.getByLabel("Tên khoản chi",{exact:true}).fill("RR002 chia tiền lẻ");
     await owner.page.getByRole("button",{name:"Thêm ghi chú",exact:true}).click();
     await owner.page.getByLabel("Ghi chú",{exact:true}).fill("Giữ nội dung khi đổi bước");
@@ -309,13 +310,14 @@ async function scenario(engine,project,options,actors){
     const expensePost=await observeBrowserPost(owner.page,"/api/groups/"+uiGroupId+"/expenses",
       ()=>owner.page.getByRole("button",{name:"Tạo khoản chi",exact:true}).click());
     assert.equal(expensePost.status(),201,"two-step form must commit a real expense");
-    const uiExpenseId=(await expensePost.json()).id;
-    await owner.page.waitForURL("**/expenses/"+uiExpenseId);
+    await owner.page.waitForURL(/\/expenses\/[0-9a-f-]{36}$/);
+    const uiExpenseId=new URL(owner.page.url()).pathname.split("/").at(-1);
     await owner.page.getByRole("heading",{name:"RR002 chia tiền lẻ",exact:true}).waitFor();
     // Real browser history, not a direct reload of the create form.
     await owner.page.goBack();
     await owner.page.waitForURL("**/groups/"+uiGroupId);
     await owner.page.getByRole("link",{name:"Thêm khoản",exact:true}).click();
+    await owner.page.locator('form[data-ready="true"]').waitFor();
     assert.equal(await owner.page.getByLabel("Tên khoản chi",{exact:true}).inputValue(),"");
     await owner.page.getByLabel("Tên khoản chi",{exact:true}).fill("Back regression");
     await owner.page.getByRole("button",{name:"Tiếp",exact:true}).click();
@@ -876,6 +878,7 @@ async function scenario(engine,project,options,actors){
         await route.abort("failed");
       });
       await offlinePage.goto(ORIGIN+"/groups/"+uiGroupId+"/expenses/new");
+      await offlinePage.locator('form[data-ready="true"]').waitFor();
       await offlinePage.getByLabel("Tên khoản chi",{exact:true}).fill("RR002 lost response");
       await offlinePage.getByRole("button",{name:"Tiếp",exact:true}).click();
       await offlinePage.getByLabel("Tên món 1",{exact:true}).fill("Original payload");
