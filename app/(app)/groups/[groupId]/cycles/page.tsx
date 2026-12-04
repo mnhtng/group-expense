@@ -33,7 +33,7 @@ export default async function GroupCyclesPage({params,searchParams}:{
       <h1 className="text-2xl font-semibold">Quyết toán</h1>
       <p className="text-sm text-muted-foreground">{group.name} · VND</p>
     </header>
-    <div className="space-y-1 app-caption"><p>Cài đặt quyết toán: {setting.requestedEnabled?"Đã bật":"Đang tắt"} · Bù nợ: {setting.requestedBilateralNetting?"Đã bật":"Đang tắt"}</p><p>{setting.effectiveEnabled?"Thanh toán theo kỳ đang hoạt động":"Thanh toán theo kỳ chưa hoạt động (Financial Engine)"}</p></div>
+    <section aria-label="Trạng thái quyết toán" className="app-panel space-y-1"><p className="font-medium">{setting.effectiveEnabled?"Thanh toán theo kỳ đang hoạt động":"Thanh toán theo kỳ chưa hoạt động (Financial Engine)"}</p><p className="app-caption">Chuẩn bị kỳ: {setting.requestedEnabled?"Đã cấu hình":"Đang tắt"} · Bù nợ: {setting.requestedBilateralNetting?(setting.effectiveEnabled?"Đang hoạt động":"Đã cấu hình, chưa hoạt động"):"Đang tắt"}</p>{setting.requestedEnabled&&!setting.effectiveEnabled&&<p className="app-caption">Có thể chuẩn bị và chốt kỳ; cần bật Financial Engine để thanh toán và tự động đối soát.</p>}</section>
     <section aria-labelledby="cycle-list" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="cycle-list" className="text-lg font-semibold">Các kỳ</h2>
