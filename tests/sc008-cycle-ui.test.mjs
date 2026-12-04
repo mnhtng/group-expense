@@ -15,7 +15,7 @@ test("SC-008 has a member-visible mobile cycle list and contextual cycle detail"
   assert.match(list,/records\.cycles\.map/);
   assert.match(list,/min-h-24/);
   assert.match(list,/setting\.effectiveEnabled\?/);
-  assert.match(list,/Quyết toán chưa mở cho nhóm/);
+  assert.match(list,/Thanh toán theo kỳ chưa hoạt động/);
   assert.match(detail,/getGroupDetails\(groupId,user\.id\)/);
   assert.match(detail,/listMembers\(groupId,user\.id\)/);
   assert.match(detail,/getSettlementSettings\(groupId,user\.id\)/);
