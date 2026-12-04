@@ -15,9 +15,12 @@ const asVnd=(value:string)=>new Intl.NumberFormat("vi-VN")
 function ReviewDetails({data}:{data:SnapshotReviewDetails}){
   const [expenseLimit,setExpenseLimit]=useState(20);
   const [pairLimit,setPairLimit]=useState(20);
+  const [pairsOpen,setPairsOpen]=useState(false);
+  const [expensesOpen,setExpensesOpen]=useState(false);
   return <div className="space-y-3">
-    <details className="rounded-xl border p-3">
-      <summary className="cursor-pointer font-semibold py-2">Cặp công nợ ({data.pairs.length})</summary>
+    <section className="rounded-xl border p-3">
+      <button type="button" aria-expanded={pairsOpen} onClick={()=>setPairsOpen(v=>!v)} className="min-h-11 w-full text-left font-semibold">Cặp công nợ ({data.pairs.length})</button>
+      {pairsOpen&&<div>
       {data.pairs.length===0&&<p className="app-caption">Không có công nợ trong kỳ.</p>}
       {data.pairs.slice(0,pairLimit).map(p=><article key={p.lowId+":"+p.highId} className="border-t py-3 space-y-1">
         <p className="font-medium break-words">{p.lowName} ↔ {p.highName}</p>
@@ -29,9 +32,11 @@ function ReviewDetails({data}:{data:SnapshotReviewDetails}){
       </article>)}
       {pairLimit<data.pairs.length&&<button type="button" className="min-h-11 underline" onClick={()=>setPairLimit(n=>n+20)}>Xem thêm cặp ({Math.min(pairLimit,data.pairs.length)}/{data.pairs.length})</button>}
       <p className="app-caption">Số dư từng chiều trước khi bù trừ; không phải xác nhận giao dịch.</p>
-    </details>
-    <details className="rounded-xl border p-3">
-      <summary className="cursor-pointer font-semibold py-2">Hóa đơn trong kỳ ({data.expenses.length})</summary>
+      </div>}
+    </section>
+    <section className="rounded-xl border p-3">
+      <button type="button" aria-expanded={expensesOpen} onClick={()=>setExpensesOpen(v=>!v)} className="min-h-11 w-full text-left font-semibold">Hóa đơn trong kỳ ({data.expenses.length})</button>
+      {expensesOpen&&<div>
       {data.expenses.length===0&&<p className="app-caption">Không có hóa đơn trong kỳ.</p>}
       {data.expenses.slice(0,expenseLimit).map(e=><article key={e.id} className="border-t py-3 space-y-1">
         <p className="font-medium break-words">{e.title}</p>
@@ -42,7 +47,8 @@ function ReviewDetails({data}:{data:SnapshotReviewDetails}){
         </dl>
       </article>)}
       {expenseLimit<data.expenses.length&&<button type="button" className="min-h-11 underline" onClick={()=>setExpenseLimit(n=>n+20)}>Xem thêm hóa đơn ({Math.min(expenseLimit,data.expenses.length)}/{data.expenses.length})</button>}
-    </details>
+      </div>}
+    </section>
   </div>;
 }
 
