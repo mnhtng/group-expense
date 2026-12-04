@@ -459,6 +459,14 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
         items:[{name:'Equal original source',quantity:1,unitPriceMinor:'8000',participants:[participant.id]}]},payer);
       assert.equal(bill.status,201,bill.text);
     }
+    // A payer-only invoice has no obligation rows. It must still complete.
+    const selfBill=await req('POST',root+'/expenses',{
+      title:'R2 payer-only',occurredOn:date(-5),payerId:a.id,
+      items:[{name:'Self-funded lunch',quantity:1,unitPriceMinor:'65000',participants:[a.id]}]},a);
+    assert.equal(selfBill.status,201,selfBill.text);
+    const selfBefore=await owner.query('SELECT completed_at FROM expenses WHERE id=$1',[selfBill.body.id]);
+    assert.equal(selfBefore.rows[0].completed_at,null);
+    assert.equal((await owner.query('SELECT count(*)::int n FROM obligations WHERE expense_id=$1',[selfBill.body.id])).rows[0].n,0);
     const zeroSnapshot=cycles+'/'+zeroCycle+'/snapshot';
     const zeroSnap=await req('GET',zeroSnapshot,undefined,a);
     assert.equal(zeroSnap.status,200,zeroSnap.text);
@@ -479,6 +487,14 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
       JOIN expenses e ON e.id=src.expense_id WHERE src.cycle_id=$1`,[zeroCycle]);
     assert.equal(zeroLockBalances.rows.length,2);
     assert.ok(zeroLockBalances.rows.every(row=>row.outstanding_minor==='0'&&row.completed_at));
+    const selfAfter=await owner.query(`
+      SELECT e.completed_at,ev.origin,ev.actor_id
+      FROM expenses e JOIN expense_completion_events ev ON ev.expense_id=e.id
+      WHERE e.id=$1`,[selfBill.body.id]);
+    assert.equal(selfAfter.rows.length,1);
+    assert.ok(selfAfter.rows[0].completed_at);
+    assert.equal(selfAfter.rows[0].origin,'automatic');
+    assert.equal(selfAfter.rows[0].actor_id,null);
     const lockNotices=await owner.query(`
       SELECT recipient_id FROM notifications WHERE group_id=$1 AND cycle_id=$2
       AND kind='setoff_applied' AND event_key LIKE 'auto-zero:%'`,[groupId,zeroCycle]);
