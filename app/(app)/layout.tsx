@@ -1,15 +1,16 @@
 import { Suspense } from "react";
 import { requireUser } from "@/lib/auth/session";
 import { NotificationBootstrap } from "@/components/notifications/notification-bootstrap";
+import { NotificationUnreadProvider } from "@/components/notifications/notification-unread-provider";
 import { NotificationNav } from "@/components/notifications/notification-nav";
 
 async function AuthenticatedContent({ children }: { children: React.ReactNode }) {
-  await requireUser();
-  return <div className="app-shell min-h-dvh">
+  const user=await requireUser();
+  return <NotificationUnreadProvider key={user.id}><div className="app-shell min-h-dvh">
     <NotificationBootstrap/>
     {children}
     <NotificationNav/>
-  </div>;
+  </div></NotificationUnreadProvider>;
 }
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return <Suspense fallback={
