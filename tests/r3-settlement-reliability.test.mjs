@@ -24,7 +24,7 @@ test("financial previews are locked until the committed ledger revision has been
   const panel=read("components/groups/settlement-cycle-finance-panel.tsx");
   assert.match(panel,/const locked=busy\|\|refreshing\|\|mutating\|\|loadedKey!==readKey/);
   assert.match(panel,/if\(mutation.current\|\|locked\|\|!enabled\)return false/);
-  assert.match(panel,/serverRevision\+":"+revision/);
+  assert.match(panel,/serverRevision\+":"\+revision/);
   assert.match(panel,/\{visible.map\(/);
   assert.doesNotMatch(panel,/\{!busy&&visible.map\(/);
 });
