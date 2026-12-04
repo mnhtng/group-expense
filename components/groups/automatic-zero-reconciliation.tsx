@@ -14,10 +14,10 @@ export function AutomaticZeroReconciliation({groupId,cycleId}:{groupId:string;cy
       method:"POST",credentials:"same-origin",cache:"no-store",
     }).then(async response=>{
       if(!response.ok)throw Error("Reconciliation failed");
-      const result=await response.json() as {applied:number;completed:boolean};
+      const result=await response.json() as {applied:number;completed:boolean;invoicesCompleted?:number};
       if(!active)return;
       setFailed(false);
-      if(result.applied>0||result.completed)router.refresh();
+      if(result.applied>0||result.completed||(result.invoicesCompleted??0)>0)router.refresh();
     }).catch(()=>{if(active)setFailed(true);});
     return ()=>{active=false;};
   },[groupId,cycleId,revision,router]);
