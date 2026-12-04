@@ -1,5 +1,4 @@
 import {notFound} from "next/navigation";
-import Link from "next/link";
 import {requireUser} from "@/lib/auth/session";
 import {getMemberRole,getGroupDetails,listMembers} from "@/lib/groups/service";
 import {getSettlementSettings} from "@/lib/settlement-cycles/settings";
@@ -16,7 +15,7 @@ import {SettlementCycleFinancePanel} from "@/components/groups/settlement-cycle-
 import {SettlementLateInvoicePanel} from "@/components/groups/settlement-late-invoice-panel";
 import {SettlementCycleSourceList} from "@/components/groups/settlement-cycle-source-list";
 import {SettlementCycleOpsPanel} from "@/components/groups/settlement-cycle-ops-panel";
-import {ActionLink,GroupedList,NavigationRow,PageHeader,SegmentedNav} from "@/components/ui/app-screen";
+import {ActionLink,GroupedList,NavigationRow,PageHeader,SegmentedNav,CycleViewLink} from "@/components/ui/app-screen";
 const titles={overview:"Quyết toán",sources:"Khoản trong kỳ",settle:"Trả nợ",check:"Kiểm tra & trao đổi",snapshot:"Số liệu đã chốt",late:"Khoản nhập muộn"};
 export default async function CycleDetailPage({params,searchParams}:{
   params:Promise<{groupId:string;cycleId:string}>;searchParams:Promise<{page?:string;view?:string;mode?:string;panel?:string;scope?:string}>;
@@ -40,6 +39,8 @@ export default async function CycleDetailPage({params,searchParams}:{
     <PageHeader title={titles[view]} context={group.name} backHref={view==="overview"?`/groups/${groupId}/cycles`:base} backLabel={view==="overview"?"Các kỳ":"Quyết toán"}/>
     <div className="space-y-1"><p className="font-medium">{formatDateDMY(selected.periodStart)} – {formatDateDMY(addCalendarDays(selected.periodEnd,-1))}</p>
       <p className="app-caption">{selected.settlementCompletedAt?"Hoàn tất quyết toán":locked?"Đã chốt số liệu":selected.state==="review"?"Chờ kiểm tra":"Đang mở"}</p></div>
+    <p className="app-caption">Cài đặt quyết toán: {settings.requestedEnabled?"Đã bật":"Đang tắt"} · Bù nợ: {settings.requestedBilateralNetting?"Đã bật":"Đang tắt"}</p>
+    {locked&&!selected.settlementCompletedAt&&!settings.effectiveEnabled&&<p className="app-caption">Kỳ đã chốt. Thanh toán theo kỳ chưa hoạt động (Financial Engine); vẫn có thể xem số liệu.</p>}
     {locked&&!selected.settlementCompletedAt&&settings.effectiveEnabled&&settings.requestedBilateralNetting&&
       <AutomaticZeroReconciliation key={cycleId} groupId={groupId} cycleId={cycleId}/>}
     {view==="overview"&&<>
@@ -53,19 +54,19 @@ export default async function CycleDetailPage({params,searchParams}:{
           <p className="app-caption">
             Hoàn tất lúc {formatDateTimeDMY(selected.settlementCompletedAt)}
           </p>
-          <ActionLink href={base+"?view=check"}>Xem tổng kết kỳ</ActionLink>
+          <ActionLink documentNavigation href={base+"?view=check"}>Xem tổng kết kỳ</ActionLink>
         </section>}
         {progress?<SettlementCycleProgress progress={progress} base={base} userId={user.id} enabled={settings.effectiveEnabled}/>:<section className="app-panel space-y-2"><p className="text-muted-foreground">Còn nợ trong kỳ</p>
           <p className="app-money">{new Intl.NumberFormat("vi-VN").format(BigInt(source.totals.outstandingMinor))} ₫</p>
-          <p className="app-caption">{settings.effectiveEnabled?"Quyết toán đã mở cho nhóm":"Quyết toán chưa mở cho nhóm"}</p>{!selected.settlementCompletedAt&&<p className="app-caption">Chưa tải được chi tiết tiến độ. Hãy tải lại trang.</p>}</section>}
+          <p className="app-caption">{settings.effectiveEnabled?"Thanh toán theo kỳ đang hoạt động":"Thanh toán theo kỳ chưa hoạt động (Financial Engine)"}</p>{!selected.settlementCompletedAt&&<p className="app-caption">Chưa tải được chi tiết tiến độ. Hãy tải lại trang.</p>}</section>}
         <GroupedList>
           {!selected.settlementCompletedAt&&
-            <NavigationRow href={base+"?view=settle"} title="Trả nợ" icon="wallet"/>}
-          <NavigationRow href={base+"?view=sources"} title="Khoản trong kỳ" value={String(source.totals.sourceCount)} icon="groups"/>
-          <NavigationRow href={base+"?view=check&panel=disputes"} title="Trao đổi về khoản nợ" icon="bell"/>
-          <NavigationRow href={base+"?view=check"} title="Tổng kết & lịch sử" icon="calendar"/>
-          <NavigationRow href={base+"?view=snapshot"} title="Số liệu lúc chốt"/>
-          {settings.canManage&&<NavigationRow href={base+"?view=late"} title="Khoản nhập muộn"/>}
+            <NavigationRow documentNavigation href={base+"?view=settle"} title="Trả nợ" icon="wallet"/>}
+          <NavigationRow documentNavigation href={base+"?view=sources"} title="Khoản trong kỳ" value={String(source.totals.sourceCount)} icon="groups"/>
+          <NavigationRow documentNavigation href={base+"?view=check&panel=disputes"} title="Trao đổi về khoản nợ" icon="bell"/>
+          <NavigationRow documentNavigation href={base+"?view=check"} title="Tổng kết & lịch sử" icon="calendar"/>
+          <NavigationRow documentNavigation href={base+"?view=snapshot"} title="Số liệu lúc chốt"/>
+          {settings.canManage&&<NavigationRow documentNavigation href={base+"?view=late"} title="Khoản nhập muộn"/>}
         </GroupedList>
       </>:selected.state==="review"?<section className="app-panel space-y-4">
         <h2 className="text-xl font-semibold">Kiểm tra số liệu</h2>
@@ -90,23 +91,23 @@ export default async function CycleDetailPage({params,searchParams}:{
       <section aria-label="Kỳ đã hoàn tất" className="app-panel space-y-3">
         <p className="text-lg font-semibold">✓ Đã quyết toán xong!</p>
         <p className="app-caption">Không còn nợ hoặc khoản tiền chờ xác nhận trong kỳ.</p>
-        <ActionLink href={base+"?view=check"}>Xem tổng kết kỳ</ActionLink>
+        <ActionLink documentNavigation href={base+"?view=check"}>Xem tổng kết kỳ</ActionLink>
       </section>}
     {locked&&view==="settle"&&!selected.settlementCompletedAt&&<>
       {progress?<SettlementCycleProgress progress={progress} base={base} userId={user.id} enabled={settings.effectiveEnabled} showAction={false}/>:<p className="app-caption">Chưa tải được chi tiết tiến độ. Hãy tải lại trang.</p>}
-      <SegmentedNav label="Cách trả nợ" items={[{href:base+"?view=settle",label:"Bù nợ",active:mode==="bilateral"},{href:base+"?view=settle&mode=cash",label:"Trả tiền",active:mode==="cash"}]}/>
-      {mode==="bilateral"&&settings.canManage&&<SegmentedNav label="Phạm vi bù nợ" items={[{href:base+"?view=settle",label:"Của tôi",active:!groupScope},{href:base+"?view=settle&scope=all",label:"Toàn nhóm",active:groupScope}]}/>}
+      <SegmentedNav documentNavigation label="Cách trả nợ" items={[{href:base+"?view=settle",label:"Bù nợ",active:mode==="bilateral"},{href:base+"?view=settle&mode=cash",label:"Trả tiền",active:mode==="cash"}]}/>
+      {mode==="bilateral"&&settings.canManage&&<SegmentedNav documentNavigation label="Phạm vi bù nợ" items={[{href:base+"?view=settle",label:"Của tôi",active:!groupScope},{href:base+"?view=settle&scope=all",label:"Toàn nhóm",active:groupScope}]}/>}
       {groupScope?(progress?<ManagedCyclePairs pairs={progress.managedPairs}/>:<p role="alert">Không tải được công nợ toàn nhóm.</p>):<SettlementCycleFinancePanel groupId={groupId} cycleId={cycleId} currentUserId={user.id} currentUserName={me} counterparts={people}
         requestedEnabled={settings.requestedEnabled} bilateralEnabled={settings.requestedBilateralNetting} financialEngineEnabled={settings.effectiveEnabled} mode={mode}/>}
     </>}
     {locked&&view==="check"&&source&&<>
-      <SegmentedNav label="Kiểm tra kỳ" items={[{href:base+"?view=check",label:"Tổng kết",active:panel==="report"},{href:base+"?view=check&panel=disputes",label:"Trao đổi",active:panel==="disputes"},{href:base+"?view=check&panel=history",label:"Lịch sử",active:panel==="history"}]}/>
+      <SegmentedNav documentNavigation label="Kiểm tra kỳ" items={[{href:base+"?view=check",label:"Tổng kết",active:panel==="report"},{href:base+"?view=check&panel=disputes",label:"Trao đổi",active:panel==="disputes"},{href:base+"?view=check&panel=history",label:"Lịch sử",active:panel==="history"}]}/>
       <SettlementCycleOpsPanel groupId={groupId} cycleId={cycleId} userId={user.id} visibleSources={source.lines} members={[...people,{id:user.id,name:me}]} view={panel}/>
       {panel==="disputes"&&source.totalPages>1&&<nav aria-label="Trang khoản nợ" className="flex flex-wrap items-center justify-between gap-3">
         <span className="app-caption">Trang {source.page}/{source.totalPages}</span>
         <div className="flex gap-2">
-          {source.page>1&&<Link className="app-action app-action-secondary" href={`${base}?view=check&panel=disputes&page=${source.page-1}`}>Trước</Link>}
-          {source.page<source.totalPages&&<Link className="app-action app-action-secondary" href={`${base}?view=check&panel=disputes&page=${source.page+1}`}>Tiếp</Link>}
+          {source.page>1&&<CycleViewLink className="app-action app-action-secondary" href={`${base}?view=check&panel=disputes&page=${source.page-1}`}>Trước</CycleViewLink>}
+          {source.page<source.totalPages&&<CycleViewLink className="app-action app-action-secondary" href={`${base}?view=check&panel=disputes&page=${source.page+1}`}>Tiếp</CycleViewLink>}
         </div>
       </nav>}
     </>}

@@ -3148,7 +3148,7 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
     const sc008List=await sc008Page(sc008ListUrl);
     assert.equal(sc008List.response.status,200,sc008List.html.slice(0,150));
     assert.match(sc008List.html,/Các kỳ/);
-    assert.match(sc008List.html,/Quyết toán chưa mở cho nhóm/);
+    assert.match(sc008List.html,/Thanh toán theo kỳ chưa hoạt động/);
     assert.match(sc008List.html,/Đã khóa sổ/);
     const sc008OriginalCount=(await pool.query(`
       SELECT count(*)::int AS n FROM group_settlement_cycle_snapshot_obligations
@@ -3156,7 +3156,7 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
     assert.ok(sc008OriginalCount>50,
       "SC-008 needs a >50-source fixture to detect a paginated money bug");
     const sc008Overview=await sc008Page(sc008DetailUrl);
-    assert.match(sc008Overview.html,/Quyết toán chưa mở cho nhóm/);
+    assert.match(sc008Overview.html,/Thanh toán theo kỳ chưa hoạt động/);
     const sc008Source=await sc008Page(sc008DetailUrl+"?view=sources");
     assert.equal(sc008Source.response.status,200,sc008Source.html.slice(0,150));
     assert.match(sc008Source.html,/Khoản trong kỳ/);

@@ -56,7 +56,7 @@ export function SettlementCycleProgress({progress:p,base,userId,enabled,showActi
       {p.ready?<p className="app-caption">Đã đủ điều kiện đóng kỳ nhưng chưa có bản ghi hoàn tất. Cần kiểm tra cơ chế ghi nhận.</p>:
         blockers.length>0?<ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">{blockers.map(v=><li key={v}>{v}</li>)}</ul>:
         <p className="app-caption">Còn điều kiện đối soát chưa đạt. Cần kiểm tra tổng kết kỳ.</p>}
-      <p className="app-caption">{enabled?"Quyết toán đã mở cho nhóm":"Quyết toán chưa mở cho nhóm"}</p>
+      <p className="app-caption">{enabled?"Thanh toán theo kỳ đang hoạt động":"Thanh toán theo kỳ chưa hoạt động (Financial Engine)"}</p>
     </div>}
     {p.pairs.length>0&&<details className="rounded-xl border p-3">
       <summary className="cursor-pointer text-sm font-semibold">Các cặp còn công nợ ({p.pairs.length})</summary>
@@ -85,6 +85,6 @@ export function SettlementCycleProgress({progress:p,base,userId,enabled,showActi
       {p.pendingDetails.length<pendingCount&&<p className="mt-2 app-caption">Các yêu cầu khác chỉ hiển thị chi tiết cho người liên quan và người quản lý kỳ.</p>}
       <p className="mt-2 app-caption">Yêu cầu bù nợ đang chờ chưa làm giảm công nợ gốc.</p>
     </details>}
-    {!complete&&showAction&&(!personalDone&&enabled?<ActionLink href={base+"?view=settle"}>Xử lý công nợ của tôi</ActionLink>:<ActionLink secondary href={base+"?view=check"}>Xem tổng kết kỳ</ActionLink>)}
+    {!complete&&showAction&&(!personalDone&&enabled?<ActionLink documentNavigation href={base+"?view=settle"}>Xử lý công nợ của tôi</ActionLink>:<ActionLink documentNavigation secondary href={base+"?view=check"}>Xem tổng kết kỳ</ActionLink>)}
   </section>;
 }

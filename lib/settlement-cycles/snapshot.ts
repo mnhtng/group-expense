@@ -28,6 +28,7 @@ type DbCashRow={
 };
 type DbExpenseRow={expenseId:string;expenseVersion:number;
   occurredOn:string;totalMinor:string};
+type PreviewExpenseRow=DbExpenseRow&{title:string;payerId:string};
 export type SnapshotTotals={
   expenseCount:number;obligationCount:number;
   originalMinor:string;confirmedCashMinor:string;
@@ -37,9 +38,13 @@ export type LockedSnapshot=SnapshotTotals & {
   cycleId:string;requestKey:string;lockedBy:string;cutoffAt:string;
   sealedAt:string;fingerprint:string;state:"locked";
 };
+export type SnapshotReviewDetails={
+  expenses:{id:string;title:string;occurredOn:string;payer:string;totalMinor:string;outstandingMinor:string;obligationCount:number}[];
+  pairs:{lowId:string;highId:string;lowName:string;highName:string;lowOwesHigh:string;highOwesLow:string;pendingMinor:string}[];
+};
 export type EligibilityPreview=SnapshotTotals & {
   cycleId:string;state:"review";previewOnly:true;lateExpenseCount:0;
-  calculatedAt:string;fingerprint:string;
+  calculatedAt:string;fingerprint:string;reviewDetails?:SnapshotReviewDetails;
 };
 type SnapshotDb=Omit<LockedSnapshot,"state"|"cutoffAt"|"sealedAt"> &
   {cutoffAt:Date;sealedAt:Date};
@@ -77,7 +82,7 @@ const candidateObligations=`
 `;
 const candidateExpenses=`
   SELECT e.id AS "expenseId",e.version AS "expenseVersion",
-    e.occurred_on::text AS "occurredOn",e.total_minor::text AS "totalMinor"
+    e.occurred_on::text AS "occurredOn",e.total_minor::text AS "totalMinor",e.title,e.payer_id AS "payerId"
   FROM expenses e
   WHERE e.group_id=$1 AND e.deleted_at IS NULL
     AND (
@@ -135,13 +140,40 @@ function fingerprint(expenses:readonly DbExpenseRow[],rows:readonly DbCashRow[])
 }
 async function readCanonical(client:PoolClient,c:DbCycle,cutoff:Date){
   const params=[c.groupId,c.startDate,c.endDate,cutoff.toISOString(),c.id];
-  const expenses=await client.query<DbExpenseRow>(
+  const expenses=await client.query<PreviewExpenseRow>(
     candidateExpenses+" ORDER BY e.occurred_on,e.id",params);
   const obligations=await client.query<DbCashRow>(
     candidateObligations+" ORDER BY e.occurred_on,e.id,o.id",params);
   const totals=fold(expenses.rows,obligations.rows);
   return {expenses:expenses.rows,obligations:obligations.rows,
     totals,fingerprint:fingerprint(expenses.rows,obligations.rows)};
+}
+/** Details are computed in the same repeatable-read transaction, not from
+ * the paginated UI or from a second independently timed snapshot. */
+async function reviewDetails(client:PoolClient,expenses:PreviewExpenseRow[],rows:DbCashRow[]):Promise<SnapshotReviewDetails>{
+  const ids=[...new Set([...expenses.map(e=>e.payerId),...rows.flatMap(o=>[o.debtorId,o.creditorId])])];
+  const names=await client.query<{id:string;name:string}>('SELECT id,name FROM "user" WHERE id=ANY($1::text[])',[ids]);
+  const byName=new Map(names.rows.map(u=>[u.id,u.name]));
+  const name=(id:string)=>byName.get(id)??"Thành viên cũ";
+  const invoices=new Map<string,{outstanding:bigint;count:number}>();
+  const pairs=new Map<string,{lowId:string;highId:string;forward:bigint;reverse:bigint;pending:bigint}>();
+  for(const o of rows){
+    const invoice=invoices.get(o.expenseId)??{outstanding:0n,count:0};
+    invoice.outstanding+=BigInt(o.outstandingMinor);invoice.count++;invoices.set(o.expenseId,invoice);
+    const [lowId,highId]=[o.debtorId,o.creditorId].sort();
+    const key=JSON.stringify([lowId,highId]);
+    const pair=pairs.get(key)??{lowId,highId,forward:0n,reverse:0n,pending:0n};
+    if(o.debtorId===lowId)pair.forward+=BigInt(o.outstandingMinor);
+    else pair.reverse+=BigInt(o.outstandingMinor);
+    pair.pending+=BigInt(o.pendingCashMinor);pairs.set(key,pair);
+  }
+  return {
+    expenses:expenses.map(e=>({id:e.expenseId,title:e.title,occurredOn:e.occurredOn,payer:name(e.payerId),
+      totalMinor:e.totalMinor,outstandingMinor:(invoices.get(e.expenseId)?.outstanding??0n).toString(),
+      obligationCount:invoices.get(e.expenseId)?.count??0})),
+    pairs:[...pairs.values()].map(p=>({lowId:p.lowId,highId:p.highId,lowName:name(p.lowId),highName:name(p.highId),
+      lowOwesHigh:p.forward.toString(),highOwesLow:p.reverse.toString(),pendingMinor:p.pending.toString()})),
+  };
 }
 const snapshotQuery=`SELECT cycle_id AS "cycleId",request_key AS "requestKey",
   locked_by AS "lockedBy",cutoff_at AS "cutoffAt",sealed_at AS "sealedAt",
@@ -182,10 +214,14 @@ export async function inspectCycleSnapshot(groupId:string,cycleId:string,
     if(c.state!=="review")return null;
     const at=await client.query<{now:Date}>("SELECT clock_timestamp() AS now");
     const details=await readCanonical(client,c,at.rows[0].now);
+    // Authorize expanded details again inside the same snapshot.
+    const manager=await client.query(`SELECT 1 FROM groups g JOIN group_members m ON m.group_id=g.id AND m.user_id=$2 AND m.status=\'active\'
+      WHERE g.id=$1 AND g.archived_at IS NULL AND (g.owner_id=$2 OR EXISTS(SELECT 1 FROM group_settlement_manager_grants gr WHERE gr.group_id=$1 AND gr.user_id=$2 AND gr.revoked_at IS NULL))`,[groupId,actorId]);
+    const expanded=manager.rowCount?await reviewDetails(client,details.expenses,details.obligations):undefined;
     await client.query("COMMIT");
     return {...details.totals,cycleId,state:"review",previewOnly:true,
       lateExpenseCount:0,calculatedAt:at.rows[0].now.toISOString(),
-      fingerprint:details.fingerprint};
+      fingerprint:details.fingerprint,reviewDetails:expanded};
   }catch(e){await client.query("ROLLBACK");throw e;}
   finally{client.release();}
 }

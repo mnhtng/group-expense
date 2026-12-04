@@ -58,7 +58,7 @@ export function SettlementOwnerEnginePanel({groupId,initial,requestedEnabled}:{
     <div className="rounded-xl bg-secondary p-3 text-sm">
       <p className="font-medium">
         {active?"Thanh toán đang hoạt động":view.enabled?
-          "Đã bật cho nhóm — hệ thống đang tạm dừng":"Thanh toán theo kỳ đang tắt"}
+          (view.emergencyPaused?"Đã bật cho nhóm — hệ thống đang tạm dừng":"Đã bật cho nhóm — cài đặt quyết toán đang tắt"):"Thanh toán theo kỳ đang tắt"}
       </p>
       {view.emergencyPaused&&<p className="mt-1 text-muted-foreground">
         Hệ thống đang tạm dừng giao dịch tài chính để bảo vệ dữ liệu.
@@ -83,7 +83,7 @@ export function SettlementOwnerEnginePanel({groupId,initial,requestedEnabled}:{
       className="space-y-2 rounded-xl border p-3">
       <p className="text-sm">
         {intent?
-          "Bật thanh toán theo kỳ cho nhóm này? Giao dịch vẫn yêu cầu xác nhận của các bên và phải tuân thủ giới hạn số dư.":
+          "Bật thanh toán theo kỳ cho nhóm này? Giao dịch có tiền thực chuyển cần xác nhận của hai bên. Bù trừ 0đ đủ điều kiện được xử lý tự động.":
           "Tắt tạo giao dịch tài chính mới cho nhóm này? Các khoản đã xác nhận và lịch sử không bị xóa."}
       </p>
       <div className="flex flex-wrap gap-2">

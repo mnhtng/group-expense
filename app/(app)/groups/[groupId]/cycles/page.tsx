@@ -33,7 +33,7 @@ export default async function GroupCyclesPage({params,searchParams}:{
       <h1 className="text-2xl font-semibold">Quyết toán</h1>
       <p className="text-sm text-muted-foreground">{group.name} · VND</p>
     </header>
-    <p className="app-caption">{setting.effectiveEnabled?"Quyết toán đã mở cho nhóm":"Quyết toán chưa mở cho nhóm"}</p>
+    <div className="space-y-1 app-caption"><p>Cài đặt quyết toán: {setting.requestedEnabled?"Đã bật":"Đang tắt"} · Bù nợ: {setting.requestedBilateralNetting?"Đã bật":"Đang tắt"}</p><p>{setting.effectiveEnabled?"Thanh toán theo kỳ đang hoạt động":"Thanh toán theo kỳ chưa hoạt động (Financial Engine)"}</p></div>
     <section aria-labelledby="cycle-list" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="cycle-list" className="text-lg font-semibold">Các kỳ</h2>

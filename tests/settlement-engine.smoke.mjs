@@ -95,6 +95,17 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     const source=(await owner.query('SELECT to_jsonb(o)::text AS row FROM obligations o WHERE group_id=$1 ORDER BY id',[groupId])).rows;
     const snapshotUrl=cycles+'/'+cycleId+'/snapshot';
     const snap=await req('GET',snapshotUrl,undefined,a);assert.equal(snap.status,200,snap.text);
+    const review=snap.body.snapshot,details=review.reviewDetails;
+    assert.equal(details.expenses.length,review.expenseCount);
+    assert.equal(details.expenses.reduce((n,e)=>n+e.obligationCount,0),review.obligationCount);
+    assert.equal(details.expenses.reduce((n,e)=>n+BigInt(e.outstandingMinor),0n).toString(),review.outstandingMinor);
+    assert.equal(details.pairs.reduce((n,p)=>n+BigInt(p.lowOwesHigh)+BigInt(p.highOwesLow),0n).toString(),review.outstandingMinor);
+    assert.equal(details.pairs.reduce((n,p)=>n+BigInt(p.pendingMinor),0n).toString(),review.pendingCashMinor);
+    assert.match(review.fingerprint,/^[0-9a-f]{64}$/);
+    const memberReview=await req('GET',snapshotUrl,undefined,b);
+    assert.equal(memberReview.status,200,memberReview.text);
+    assert.equal(memberReview.body.snapshot.fingerprint,review.fingerprint);
+    assert.equal(memberReview.body.snapshot.reviewDetails,undefined);
     const locked=await req('POST',snapshotUrl,{expectedVersion:2,expectedFingerprint:snap.body.snapshot.fingerprint,requestKey:randomUUID()},a);
     assert.equal(locked.status,200,locked.text);
     const completionRows=()=>owner.query(
@@ -165,7 +176,7 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     decisionUrl=proposals+'/'+proposal.id+'/decisions';applyUrl=proposals+'/'+proposal.id+'/applications';
     apply={expectedVersion:proposal.version,expectedFingerprint:proposal.sourceFingerprint,requestKey:randomUUID()};
     const page=await req('GET','/groups/'+groupId+'/cycles/'+cycleId,undefined,a);
-    assert.equal(page.status,200);assert.ok(page.text.includes('Quyết toán đã mở cho nhóm'));
+    assert.equal(page.status,200);assert.ok(page.text.includes('Thanh toán theo kỳ đang hoạt động'));
     assert.equal((await req('POST',applyUrl,apply,third)).status,403,'admin cannot impersonate either party');
     assert.equal((await req('POST',decisionUrl,decision(),a)).status,201);
     assert.equal((await req('POST',applyUrl,apply,a)).status,409,'one approval never applies');
