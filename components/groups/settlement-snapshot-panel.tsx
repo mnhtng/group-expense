@@ -1,6 +1,5 @@
 "use client";
 import {useRef,useState} from "react";
-import {useRouter} from "next/navigation";
 import {formatDateDMY} from "@/lib/date-format";
 import type {EligibilityPreview,LockedSnapshot,SnapshotReviewDetails} from "@/lib/settlement-cycles/snapshot";
 
@@ -55,7 +54,6 @@ function ReviewDetails({data}:{data:SnapshotReviewDetails}){
 export function SettlementSnapshotPanel({groupId,cycleId,version,draftRevision=0,canManage,
   locked}:{groupId:string;cycleId:string;version:number;draftRevision?:number;
     canManage:boolean;locked:boolean}) {
-  const router=useRouter();
   const [data,setData]=useState<Display|null>(null);
   const [lateCount,setLateCount]=useState(0);
   const [engineEnabled,setEngineEnabled]=useState(false);
@@ -116,7 +114,8 @@ export function SettlementSnapshotPanel({groupId,cycleId,version,draftRevision=0
       setData((result as {snapshot:LockedSnapshot}).snapshot);
       setAccepted(false);requestKey.current=null;
       setMessage("Đã chốt số liệu.");
-      router.refresh();
+      // Read the committed snapshot and live ledger in a fresh document.
+      window.location.replace(window.location.href);
     }catch(cause){setError(cause instanceof Error?cause.message:"Lỗi kết nối.");}
     finally{setBusy(false);}
   }

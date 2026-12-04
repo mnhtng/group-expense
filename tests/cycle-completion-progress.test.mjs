@@ -32,7 +32,7 @@ test("overview and repayment display progress but retain existing money-action g
   assert.match(page,/financialEngineEnabled=\{settings\.effectiveEnabled\}/);
   assert.match(panel,/Bạn đã hoàn tất công nợ/);
   assert.match(panel,/Nhóm vẫn chưa hoàn tất quyết toán/);
-  assert.match(panel,/Chờ xác nhận tiền/);
+  assert.match(panel,/Đang chờ xác nhận tiền/);
   assert.match(panel,/Vì sao kỳ chưa đóng/);
   assert.match(panel,/p\.ready\?/);
   assert.doesNotMatch(panel,/fetch\(|method:\s*["']POST/);

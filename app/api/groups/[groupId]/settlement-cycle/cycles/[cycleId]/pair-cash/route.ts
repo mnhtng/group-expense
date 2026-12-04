@@ -1,3 +1,4 @@
+import {revalidatePath} from "next/cache";
 import {NextResponse} from "next/server";
 import {getCurrentSession} from "@/lib/auth/session";
 import {settlementErrorResponse,settlementJson,settlementNoStore}
@@ -36,6 +37,8 @@ export async function POST(request:Request,{params}:Context){
       expectedFingerprint:body.expectedFingerprint as string,
       requestKey:body.requestKey as string,
     });
+    revalidatePath(`/groups/${groupId}/cycles/${cycleId}`);
+    revalidatePath(`/groups/${groupId}/cycles`);
     return NextResponse.json(result,{headers:settlementNoStore});
   }catch(e){return settlementErrorResponse(e);}
 }
