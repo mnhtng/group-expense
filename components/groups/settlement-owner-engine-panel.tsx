@@ -59,8 +59,9 @@ export function SettlementOwnerEnginePanel({groupId,initial,requestedEnabled}:{
     <div className="rounded-xl bg-secondary p-3 text-sm">
       <p className="font-medium">
         {active?"Thanh toán đang hoạt động":view.enabled?
-          (view.emergencyPaused?"Đã bật cho nhóm — hệ thống đang tạm dừng":"Đã bật cho nhóm — cài đặt quyết toán đang tắt"):"Thanh toán theo kỳ đang tắt"}
+          (view.emergencyPaused?"Đã bật cho nhóm — hệ thống đang tạm dừng":"Đã bật cho nhóm — cài đặt quyết toán đang tắt"):"Thanh toán chưa hoạt động"}
       </p>
+      {!active&&requestedEnabled&&!view.emergencyPaused&&<p className="mt-1 text-muted-foreground">Cấu hình quyết toán vẫn được giữ. Bật Financial Engine để thanh toán, bù nợ và tự động đối soát các kỳ đã chốt.</p>}
       {view.emergencyPaused&&<p className="mt-1 text-muted-foreground">
         Hệ thống đang tạm dừng giao dịch tài chính để bảo vệ dữ liệu.
         Chủ nhóm vẫn có thể tắt quyền của nhóm, nhưng không thể bỏ qua tạm dừng khẩn cấp.
