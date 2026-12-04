@@ -243,7 +243,9 @@ export async function applyBilateralNoncash(groupId:string,cycleId:string,
         client,groupId,invoices.rows.map(r=>r.expense_id),actorId,
       );
       // For paired cash, pending intent defers completion until confirmation.
-      await recordEligibleCycleCompletions(client,groupId,[cycleId],actorId);
+      // Automatic batches reconcile the sealed period once after all pairs.
+      // Manual/paired cash paths retain their immediate completion check.
+      if(!automatic)await recordEligibleCycleCompletions(client,groupId,[cycleId],actorId);
       const saved=await client.query<Stored>(
         `SELECT ${applicationColumns} FROM group_settlement_bilateral_applications
          WHERE id=$1`,[id]);
