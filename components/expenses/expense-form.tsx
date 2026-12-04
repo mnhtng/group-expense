@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { InlineConfirmation } from "@/components/ui/inline-confirmation";
 import { OptionalNoteField } from "@/components/ui/optional-note-field";
@@ -35,9 +35,9 @@ function fromStored(item: StoredExpense["items"][number]): Row {
     participants: item.shares.map(s => s.userId), mode: "manual",
     custom: Object.fromEntries(item.shares.map(s => [s.userId, s.amountMinor])) };
 }
-export function ExpenseForm({ groupId, members, expense, recurringMode=false, recurringRule }: {
+export function ExpenseForm({ groupId, members, expense, recurringMode=false, recurringRule, creatorId }: {
   groupId: string; members: Member[]; expense?: StoredExpense;
-  recurringMode?:boolean;recurringRule?:StoredRecurring;
+  recurringMode?:boolean;recurringRule?:StoredRecurring;creatorId?:string;
 }) {
   const router = useRouter();
   const recurring=recurringMode || Boolean(recurringRule);
@@ -53,8 +53,20 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
   const [step,setStep] = useState(0);
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
+  const savedForm = useRef(false);
+  const createRetry=useRef<{hash:string;key:string}|null>(null);
   const [error, setError] = useState("");
   const [removeRowKey,setRemoveRowKey] = useState<string|null>(null);
+  const isNewExpense=!recurring&&!expense;
+  const retryStorage=creatorId?"expense-create-retry:"+creatorId+":"+groupId:null;
+  useEffect(()=>{
+    // A restored document may retain React state and refs after navigation.
+    const restore=(event:PageTransitionEvent)=>{
+      if(event.persisted&&savedForm.current)window.location.reload();
+    };
+    window.addEventListener("pageshow",restore);
+    return ()=>window.removeEventListener("pageshow",restore);
+  },[]);
   function changeRow(key: string, update: Partial<Row>) {
     setRows(prev => prev.map(row => row.key === key ? { ...row, ...update } : row));
   }
@@ -89,9 +101,21 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
       const path=recurring
         ? `/api/groups/${groupId}/recurring${recurringRule?`/${recurringRule.id}`:""}`
         : `/api/groups/${groupId}/expenses${expense ? `/${expense.id}` : ""}`;
+      let requestKey:string|undefined;
+      if(isNewExpense){
+        const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(payload)));
+        const hash=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,"0")).join("");
+        let prior=createRetry.current;
+        if(!prior&&retryStorage){
+          try{prior=JSON.parse(sessionStorage.getItem(retryStorage)??"null");}catch{}
+        }
+        requestKey=prior?.hash===hash?prior.key:crypto.randomUUID();
+        createRetry.current={hash,key:requestKey};
+        if(retryStorage){try{sessionStorage.setItem(retryStorage,JSON.stringify(createRetry.current));}catch{}}
+      }
       const response = await fetch(path, {
         method: (recurringRule || expense) ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(requestKey?{"Idempotency-Key":requestKey}:{}) },
         credentials: "same-origin",
         cache: "no-store",
         body:JSON.stringify(recurring
@@ -110,6 +134,18 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
         return;
       }
       saved=true;
+      savedForm.current=true;
+      if(isNewExpense){
+        createRetry.current=null;
+        if(retryStorage){try{sessionStorage.removeItem(retryStorage);}catch{}}
+        setTitle("");setNotes("");setOccurredOn(todayVietnamISO());
+        setPayerId(members[0]?.id??"");setRows([nextRow(members)]);
+        setRemoveRowKey(null);setStep(0);setError("");setSaving(false);
+        // Replace the actual document, not a potentially cached client route.
+        // A fresh visit cannot reuse the successful form or submitting guard.
+        window.location.replace(`/groups/${groupId}/expenses/${result.id}`);
+        return;
+      }
       // Do not leave a successfully saved form in the browser back stack.
       router.replace(recurring
         ? `/groups/${groupId}/recurring`
@@ -117,7 +153,7 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
       router.refresh();
     } catch {
       setError("Lỗi kết nối. Kiểm tra mạng rồi thử lại.");
-    } finally { if(!saved){submitting.current=false;setSaving(false);} }
+    } finally { setSaving(false);if(!saved)submitting.current=false; }
   }
 
   return <form onSubmit={onSubmit} autoComplete="off" className="space-y-5 pb-8">
@@ -237,8 +273,7 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
     </div>
     }
     {error && <p role="alert" className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
-    <div className="expense-save-footer sticky -mx-5 flex flex-wrap items-center justify-between gap-4 border-t bg-background/95 px-5 py-3 backdrop-blur"
-      style={{bottom:"calc(var(--app-tabbar-content-height, 76px) + var(--app-tabbar-safe-bottom, 12px))"}}>
+    <div className="expense-save-footer flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-card p-4">
       {step===1&&<div><p className="text-xs text-muted-foreground">Tổng khoản chi</p>
         <p className="text-lg font-bold tabular-nums">{formatVnd(total)}</p>
         {recurring&&<p className="text-xs text-muted-foreground">Mỗi tháng</p>}</div>}
