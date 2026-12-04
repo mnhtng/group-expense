@@ -368,9 +368,9 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
     });
     assert.equal(crossSite.status,403,"Fetch Metadata cross-site writes are blocked");
 
-    async function expenseRequest(method, url, data, cookieJar = jar) {
+    async function expenseRequest(method, url, data, cookieJar = jar, extraHeaders = {}) {
       const response = await fetch(url, {
-        method, headers: { "content-type": "application/json",
+        method, headers: { "content-type": "application/json", ...extraHeaders,
           ...(method === "GET" ? {} : { origin }),
           ...(cookieJar.size ? { cookie: cookieHeader(cookieJar) } : {}) },
         ...(data === undefined ? {} : { body: JSON.stringify(data) }),
@@ -1016,7 +1016,15 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
     assert.equal(integrity.rows[0].total,2);
     assert.equal(integrity.rows[0].allocated,"45000");
 
-    const createdExpense = await expenseRequest("POST", endpoint, draft);
+    const createKey={"Idempotency-Key":randomUUID()};
+    const [createdExpense,createReplay]=await Promise.all([
+      expenseRequest("POST",endpoint,draft,jar,createKey),
+      expenseRequest("POST",endpoint,draft,jar,createKey),
+    ]);
+    assert.equal(createReplay.response.status,201);
+    assert.equal(createReplay.body.id,createdExpense.body.id,"same signed create request must return same invoice");
+    assert.equal((await expenseRequest("POST",endpoint,{...draft,title:"Different request"},jar,createKey)).response.status,409);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM expense_events WHERE expense_id=$1 AND operation='created'",[createdExpense.body.id])).rows[0].n,1);
     assert.equal(createdExpense.response.status, 201,
       `expense POST returned ${createdExpense.response.status}: ${JSON.stringify(createdExpense.body)}`);
     assert.equal(createdExpense.body.version, 1);
