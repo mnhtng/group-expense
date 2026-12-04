@@ -21,9 +21,16 @@ export async function settleAutomaticZeroPairs(groupId:string,cycleId:string,act
     await activeGroup(client,groupId,actorId,true);
     const access=await readEngineAccess(client,groupId,true);
     const c=await cycle(client,groupId,cycleId,true);
-    if(!access.bilateralEnabled)return {applied:0,completed:false,enabled:false};
+    if(!access.financialEngineEnabled)return {applied:0,completed:false,enabled:false,invoicesCompleted:0};
     const done=await client.query("SELECT 1 FROM group_settlement_cycle_completions WHERE group_id=$1 AND cycle_id=$2",[groupId,cycleId]);
-    if(done.rowCount)return {applied:0,completed:true,enabled:true};
+    if(done.rowCount)return {applied:0,completed:true,enabled:true,invoicesCompleted:0};
+    const countCompleted=async()=>Number((await client.query<{count:number}>(`SELECT count(*)::int AS count FROM group_settlement_cycle_snapshot_expenses src JOIN expenses e ON e.id=src.expense_id AND e.group_id=src.group_id WHERE src.group_id=$1 AND src.cycle_id=$2 AND e.completed_at IS NOT NULL`,[groupId,cycleId])).rows[0].count);
+    const before=await countCompleted();
+    if(!access.bilateralEnabled){
+      await recordEligibleCycleCompletions(client,groupId,[cycleId],actorId);
+      const final=await client.query("SELECT 1 FROM group_settlement_cycle_completions WHERE group_id=$1 AND cycle_id=$2",[groupId,cycleId]);
+      return {applied:0,completed:Boolean(final.rowCount),enabled:true,invoicesCompleted:(await countCompleted())-before};
+    }
     const candidates=await client.query<{low:string;high:string;version:number}>(`
       WITH amounts AS (
         SELECT least(src.debtor_id COLLATE "C",src.creditor_id COLLATE "C") AS low,
@@ -86,7 +93,7 @@ export async function settleAutomaticZeroPairs(groupId:string,cycleId:string,act
     }
     await recordEligibleCycleCompletions(client,groupId,[cycleId],actorId);
     const final=await client.query("SELECT 1 FROM group_settlement_cycle_completions WHERE group_id=$1 AND cycle_id=$2",[groupId,cycleId]);
-    return {applied,completed:Boolean(final.rowCount),enabled:true};
+    return {applied,completed:Boolean(final.rowCount),enabled:true,invoicesCompleted:(await countCompleted())-before};
   };
   return externalClient?work(externalClient):transact(work);
 }

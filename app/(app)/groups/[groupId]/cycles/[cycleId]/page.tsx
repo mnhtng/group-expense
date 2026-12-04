@@ -41,7 +41,7 @@ export default async function CycleDetailPage({params,searchParams}:{
       <p className="app-caption">{selected.settlementCompletedAt?"Hoàn tất quyết toán":locked?"Đã chốt số liệu":selected.state==="review"?"Chờ kiểm tra":"Đang mở"}</p></div>
     <p className="app-caption">Cài đặt quyết toán: {settings.requestedEnabled?"Đã bật":"Đang tắt"} · Bù nợ: {settings.requestedBilateralNetting?"Đã bật":"Đang tắt"}</p>
     {locked&&!selected.settlementCompletedAt&&!settings.effectiveEnabled&&<p className="app-caption">Kỳ đã chốt. Thanh toán theo kỳ chưa hoạt động (Financial Engine); vẫn có thể xem số liệu.</p>}
-    {locked&&!selected.settlementCompletedAt&&settings.effectiveEnabled&&settings.requestedBilateralNetting&&
+    {locked&&!selected.settlementCompletedAt&&settings.effectiveEnabled&&
       <AutomaticZeroReconciliation key={cycleId} groupId={groupId} cycleId={cycleId}/>}
     {view==="overview"&&<>
       {locked&&source?<>
