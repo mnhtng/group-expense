@@ -32,7 +32,7 @@ test("group management uses stable client actions, not Server Action forms",()=>
   assert.doesNotMatch(s,/action=\{(?:renameGroupAction|archiveGroupAction)\}/);
 });
 test("notification polling merges newer rows instead of resetting paginated cards",()=>{
-  const s=readFileSync("components/notifications/notification-inbox.tsx","utf8");
+  const s=readFileSync("components/notifications/notification-unread-provider.tsx","utf8");
   assert.match(s,/mergeNotificationFeed\(previous,data\.notifications/);
   assert.match(s,/loadedOlder\.current/);
 });
