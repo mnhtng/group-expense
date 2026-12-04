@@ -1,3 +1,4 @@
+import {revalidatePath} from "next/cache";
 import { NextResponse, after } from "next/server";
 import { drainPushQueue } from "@/lib/notifications/push-worker";
 import { getCurrentSession } from "@/lib/auth/session";
@@ -28,6 +29,9 @@ export async function PATCH(req:Request,{params}:Context){
       try { await drainPushQueue(settlementId,20); }
       catch { console.error("Push delivery deferred; retry will handle it."); }
     });
+    revalidatePath(`/groups/${groupId}/settlements/${settlementId}`);
+    revalidatePath(`/groups/${groupId}/cycles`);
+    revalidatePath("/groups/[groupId]/cycles/[cycleId]","page");
     return NextResponse.json(result,{headers:settlementNoStore});
   }catch(error){return settlementErrorResponse(error)}
 }
