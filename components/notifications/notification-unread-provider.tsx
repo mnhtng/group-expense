@@ -8,7 +8,7 @@ export type Notification={
   readAt:string|null;createdAt:string;actorName:string;groupName:string;
 };
 type Feed={unread:number;rows:Notification[];nextCursor:string|null;busy:boolean;loadingMore:boolean;mutating:boolean;error:string;
-  refresh:()=>Promise<void>;loadMore:()=>Promise<void>;markRead:(id:string)=>Promise<void>;markAll:()=>Promise<void>};
+  refresh:()=>Promise<void>;loadMore:()=>Promise<void>;markRead:(id:string)=>Promise<boolean>;markAll:()=>Promise<boolean>};
 const UnreadContext=createContext<Feed|null>(null);
 export function NotificationUnreadProvider({children}:{children:ReactNode}){
   const [unread,setUnread]=useState(0);
@@ -64,19 +64,28 @@ export function NotificationUnreadProvider({children}:{children:ReactNode}){
       active.current?.abort();generation.current++;paging.current=false;};
   },[refresh,pathname]);
   const mark=useCallback(async(id?:string)=>{
-    if(mutation.current)return;
+    if(mutation.current)return false;
     mutation.current=true;setMutating(true);
     active.current?.abort();generation.current++;paging.current=false;setLoadingMore(false);
     try{
       const response=await fetch(id?"/api/notifications/"+encodeURIComponent(id):"/api/notifications/read-all",
         {method:id?"PATCH":"POST",credentials:"same-origin",cache:"no-store"});
       if(!response.ok)throw Error("Không thể cập nhật thông báo.");
+      const result=await response.json();
+      // Use the committed server count, without waiting for a second GET.
+      // Avoid a guessed decrement when another tab has already read the row.
+      if(!Number.isSafeInteger(result.unreadCount)||result.unreadCount<0)
+        throw Error("Không thể xác minh số thông báo chưa đọc.");
+      setUnread(result.unreadCount);
+      setError("");
       const now=new Date().toISOString();
       setRows(old=>old.map(row=>!id||row.id===id?{...row,readAt:row.readAt??now}:row));
-      await request(undefined,true);
-    }catch(e){setError(e instanceof Error?e.message:"Không thể cập nhật thông báo.");}
-    finally{mutation.current=false;setMutating(false);}
-  },[request]);
+      return true;
+    }catch(e){
+      setError(e instanceof Error?e.message:"Không thể cập nhật thông báo.");
+      return false;
+    }finally{mutation.current=false;setMutating(false);}
+  },[]);
   const markRead=useCallback((id:string)=>mark(id),[mark]);
   const markAll=useCallback(()=>mark(),[mark]);
   return <UnreadContext.Provider value={{unread,rows,nextCursor,busy,loadingMore,mutating,error,refresh,loadMore,markRead,markAll}}>{children}</UnreadContext.Provider>;
