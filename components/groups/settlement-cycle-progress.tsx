@@ -85,6 +85,6 @@ export function SettlementCycleProgress({progress:p,base,userId,enabled,showActi
       {p.pendingDetails.length<pendingCount&&<p className="mt-2 app-caption">Các yêu cầu khác chỉ hiển thị chi tiết cho người liên quan và người quản lý kỳ.</p>}
       <p className="mt-2 app-caption">Yêu cầu bù nợ đang chờ chưa làm giảm công nợ gốc.</p>
     </details>}
-    {!complete&&showAction&&(!personalDone&&enabled?<ActionLink href={base+"?view=settle"}>Xử lý công nợ của tôi</ActionLink>:<ActionLink secondary href={base+"?view=check"}>Xem tổng kết kỳ</ActionLink>)}
+    {!complete&&showAction&&(!personalDone&&enabled?<ActionLink documentNavigation href={base+"?view=settle"}>Xử lý công nợ của tôi</ActionLink>:<ActionLink documentNavigation secondary href={base+"?view=check"}>Xem tổng kết kỳ</ActionLink>)}
   </section>;
 }
