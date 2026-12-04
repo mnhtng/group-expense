@@ -454,7 +454,7 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     assert.equal(madeZero.status,201,madeZero.text);
     const zeroCycle=madeZero.body.cycle.id;
     assert.equal((await req('POST',cycles+'/'+zeroCycle+'/review',{expectedVersion:1},a)).status,200);
-    for(const [payer,participant] of [[a,third],[third,a]]){
+    for(const [payer,participant] of [[a,third],[third,a],[b,fourth],[fourth,b]]){
       const bill=await req('POST',root+'/expenses',{title:'SC033 zero lock',occurredOn:date(-5),payerId:payer.id,
         items:[{name:'Equal original source',quantity:1,unitPriceMinor:'8000',participants:[participant.id]}]},payer);
       assert.equal(bill.status,201,bill.text);
@@ -479,13 +479,13 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
       JOIN group_settlement_bilateral_applications app ON app.cycle_id=c.id
       JOIN group_settlement_cycle_completions co ON co.cycle_id=c.id
       WHERE c.id=$1`,[zeroCycle]);
-    assert.deepEqual(lockedZero.rows,[{state:'locked',origin:'automatic_zero',offset_minor:'8000',completion:'automatic'}]);
+    assert.deepEqual(lockedZero.rows,Array.from({length:2},()=>({state:'locked',origin:'automatic_zero',offset_minor:'8000',completion:'automatic'})));
     const zeroLockBalances=await owner.query(`
       SELECT b.outstanding_minor::text,e.completed_at
       FROM group_settlement_cycle_snapshot_obligations src
       JOIN bn005_obligation_balances b ON b.obligation_id=src.obligation_id
       JOIN expenses e ON e.id=src.expense_id WHERE src.cycle_id=$1`,[zeroCycle]);
-    assert.equal(zeroLockBalances.rows.length,2);
+    assert.equal(zeroLockBalances.rows.length,4);
     assert.ok(zeroLockBalances.rows.every(row=>row.outstanding_minor==='0'&&row.completed_at));
     const selfAfter=await owner.query(`
       SELECT e.completed_at,ev.origin,ev.actor_id
@@ -498,7 +498,7 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     const lockNotices=await owner.query(`
       SELECT recipient_id FROM notifications WHERE group_id=$1 AND cycle_id=$2
       AND kind='setoff_applied' AND event_key LIKE 'auto-zero:%'`,[groupId,zeroCycle]);
-    assert.deepEqual(lockNotices.rows.map(row=>row.recipient_id).sort(),[a.id,third.id].sort(),
+    assert.deepEqual(lockNotices.rows.map(row=>row.recipient_id).sort(),[a.id,third.id,b.id,fourth.id].sort(),
       'system setoff also notifies the participant who sealed the cycle');
     assert.equal((await req('POST',cycles+'/'+zeroCycle+'/automatic-zero',undefined,b)).body.applied,0);
     for(const[name,sql]of FINANCIAL_AUDIT_QUERIES)assert.equal((await owner.query(sql)).rows.length,0,name);
