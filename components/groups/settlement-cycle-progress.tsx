@@ -42,7 +42,7 @@ export function SettlementCycleProgress({progress:p,base,userId,enabled,showActi
         <dd className="text-xl font-semibold tabular-nums break-words">{money(p.outstanding)}</dd>
       </div>
       <div className="min-w-0 rounded-xl bg-secondary/60 p-3">
-        <dt className="text-xs text-muted-foreground">Chờ xác nhận tiền</dt>
+        <dt className="text-xs text-muted-foreground">Đang chờ xác nhận tiền</dt>
         <dd className="text-sm font-semibold tabular-nums break-words">{money(p.pendingAmount)}</dd>
       </div>
       <div className="min-w-0 rounded-xl bg-secondary/60 p-3">
@@ -50,6 +50,7 @@ export function SettlementCycleProgress({progress:p,base,userId,enabled,showActi
         <dd className="text-sm font-semibold tabular-nums break-words">{money(p.available)}</dd>
       </div>
     </dl>
+    {pendingCount>0&&<p className="app-caption">Nợ gốc giữ chỗ thanh toán: {money((BigInt(p.outstanding)-BigInt(p.available)).toString())}</p>}
     {pendingCount>0&&<p className="app-caption">Tiền chờ xác nhận gồm tiền mặt một chiều và khoản chênh lệch bù nợ. Công nợ khả dụng là số dư gốc chưa giữ chỗ cho thanh toán tiền mặt; không trừ chênh lệch bù nợ chưa xác nhận.</p>}
     {!complete&&<div className="space-y-2">
       <h3 className="text-sm font-semibold">Vì sao kỳ chưa đóng?</h3>
