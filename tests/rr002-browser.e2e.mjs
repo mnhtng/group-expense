@@ -341,6 +341,9 @@ async function scenario(engine,project,options,actors){
     }
 
     await owner.page.goto(ORIGIN+"/groups/"+uiGroupId+"/expenses/new");
+    // Direct document navigation (WebKit) can expose SSR inputs before React
+    // is ready. Wait for the actual application hydration contract on every entry.
+    await owner.page.locator('form[data-ready="true"]').waitFor();
     assert.equal(await owner.page.getByLabel("Tên khoản chi",{exact:true}).inputValue(),"");
     await owner.page.getByLabel("Tên khoản chi",{exact:true}).fill("Fresh form test");
     await owner.page.getByRole("button",{name:"Tiếp",exact:true}).click();
