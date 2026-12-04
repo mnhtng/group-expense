@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { mergeNotificationFeed } from "@/lib/notifications/merge-feed";
 import { formatDateTimeDMY } from "@/lib/date-format";
 import { useRouter } from "next/navigation";
+import {useNotificationUnread} from "@/components/notifications/notification-unread-provider";
 type Notification={
   id:string;kind:string;title:string;body:string;href:string;
   readAt:string|null;createdAt:string;actorName:string;groupName:string;
@@ -11,7 +12,7 @@ export function NotificationInbox(){
   const router=useRouter();
   const [rows,setRows]=useState<Notification[]>([]);
   const [nextCursor,setNextCursor]=useState<string|null>(null);
-  const [unread,setUnread]=useState(0);
+  const {unread,refresh:refreshUnread}=useNotificationUnread();
   const [busy,setBusy]=useState(true);
   const [error,setError]=useState("");
   const [mutating,setMutating]=useState(false);
@@ -28,7 +29,7 @@ export function NotificationInbox(){
       // Background refresh must not reset a cursor after the user loaded
       // older pages. The list stays mounted and the scroll remains stable.
       if(cursor || !loadedOlder.current)setNextCursor(data.nextCursor??null);
-      setUnread(data.unreadCount??0);
+
       setError("");
     }catch(e){setError(e instanceof Error?e.message:"Không thể tải thông báo.");}
     finally{setBusy(false);if(cursor)setLoadingMore(false)}
@@ -46,7 +47,7 @@ export function NotificationInbox(){
         const res=await fetch(`/api/notifications/${row.id}`,{method:"PATCH",credentials:"same-origin"});
         if(!res.ok)throw Error("Mark as read failed");
         setRows(old=>old.map(x=>x.id===row.id?{...x,readAt:new Date().toISOString()}:x));
-        setUnread(n=>Math.max(0,n-1));
+        await refreshUnread();
       }catch{ /* navigation remains available even if the mark-as-read call fails */ }
     }
     router.push(row.href);
@@ -57,7 +58,7 @@ export function NotificationInbox(){
       const res=await fetch("/api/notifications/read-all",{method:"POST",credentials:"same-origin"});
       if(!res.ok)throw Error("Không thể cập nhật thông báo.");
       setRows(old=>old.map(x=>({...x,readAt:x.readAt??new Date().toISOString()})));
-      setUnread(0);
+      await refreshUnread();
     }catch(e){setError(e instanceof Error?e.message:"Không thể đánh dấu đã đọc.");}
     finally{setMutating(false);}
   }
