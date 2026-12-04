@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import {useNotificationUnread} from "@/components/notifications/notification-unread-provider";
 import { usePathname } from "next/navigation";
 import {AppIcon} from "@/components/ui/app-screen";
 
@@ -13,22 +13,8 @@ const links: { href: string; label: string; icon: TabIcon }[] = [
 ];
 
 export function NotificationNav(){
-  const [unread,setUnread]=useState(0);
+  const {unread}=useNotificationUnread();
   const path=usePathname();
-  useEffect(()=>{
-    let cancelled=false;
-    const update=async()=>{
-      try {
-        const r=await fetch("/api/notifications?limit=1",{credentials:"same-origin",cache:"no-store"});
-        if(r.ok&&!cancelled){const data=await r.json();setUnread(data.unreadCount??0);}
-      }catch{}
-    };
-    void update();
-    const timer=window.setInterval(()=>{if(document.visibilityState==="visible")void update();},25_000);
-    const focus=()=>void update();
-    window.addEventListener("focus",focus);
-    return ()=>{cancelled=true;window.clearInterval(timer);window.removeEventListener("focus",focus);};
-  },[path]);
 
   return <nav aria-label="Điều hướng chính" className="app-bottom-nav fixed inset-x-0 bottom-0 z-40
     border-t border-border/70 bg-background/95 shadow-[0_-8px_30px_rgba(0,0,0,0.035)]
