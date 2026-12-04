@@ -916,7 +916,7 @@ async function scenario(engine,project,options,actors){
       const noticeMatcher=url=>new URL(url).pathname==="/api/notifications";
       let interceptedStale=false;
       await offlinePage.route(noticeMatcher,async route=>{
-        if(interceptedStale){await route.continue();return;}
+        if(interceptedStale){await staleGate;await route.continue();return;}
         interceptedStale=true;
         const prior=await route.fetch();
         staleStarted();
@@ -927,7 +927,11 @@ async function scenario(engine,project,options,actors){
         await offlinePage.evaluate(()=>window.dispatchEvent(new Event("focus")));
         await Promise.race([staleSeen,sleep(10000).then(()=>{throw Error("stale feed not intercepted");})]);
         await offlinePage.getByRole("button",{name:"Đọc tất cả",exact:true}).click();
+        // All feed GETs are held; the mutation response itself must update
+        // both counters before any subsequent list refresh can complete.
         await offlinePage.getByText("0 chưa đọc",{exact:true}).waitFor();
+        assert.equal(await offlinePage.getByLabel(/thông báo chưa đọc/).count(),0);
+        assert.ok(offlinePage.url().endsWith("/activity"));
         releaseStale();
         assert.equal((await must(owner,"GET","/api/notifications?limit=20")).unreadCount,0);
         assert.equal(await offlinePage.getByLabel(/thông báo chưa đọc/).count(),0);
