@@ -130,7 +130,7 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
     if (!hydrated||submitting.current||committedId) return;
     if (!occurredOn) { setError("Ngày chi tiêu không hợp lệ. Nhập theo d/m/yyyy."); return; }
     if (!title.trim()) { setStep(0); setError("Nhập tên khoản chi."); return; }
-    if(step===0){setStep(1);window.scrollTo({top:0});return;}
+    if(step===0){setStep(1);(document.getElementById("app-content")??document.scrollingElement)?.scrollTo({top:0});return;}
     if(rows.some(row=>!row.name.trim()||!/^\d+$/.test(row.unitPriceMinor)||!/^\d+$/.test(row.quantity)||BigInt(row.quantity)<1n)){
       setError("Nhập tên món, số lượng và đơn giá hợp lệ.");return;
     }
