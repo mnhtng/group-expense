@@ -478,6 +478,24 @@ async function scenario(engine,project,options,actors){
     await owner.page.goto(ORIGIN+"/groups/"+groupId+"/manage?section=periods");
     await owner.page.getByRole("button",{name:"Sửa kỳ"}).first().waitFor();
     await owner.page.getByRole("button",{name:"Hủy kỳ theo lịch"}).waitFor();
+    // The bottom tabbar must occupy a separate layout row, including
+    // when a long period list scrolls its final controls into view.
+    for(const button of [owner.page.getByRole("button",{name:"Sửa kỳ"}).first(),
+      owner.page.getByRole("button",{name:"Hủy kỳ theo lịch"})]){
+      await button.scrollIntoViewIfNeeded();
+      const geometry=await button.evaluate(el=>{
+        const nav=document.querySelector(".app-bottom-nav");
+        const content=document.getElementById("app-content");
+        const rect=el.getBoundingClientRect();
+        const bar=nav.getBoundingClientRect();
+        const hit=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
+        return {bottom:rect.bottom,navTop:bar.top,clickable:el.contains(hit),overflow:getComputedStyle(content).overflowY};
+      });
+      assert.equal(geometry.overflow,"auto");
+      assert.ok(geometry.bottom<=geometry.navTop+1&&geometry.clickable,
+        "Period controls must not be covered by navigation: "+JSON.stringify(geometry));
+    }
+    await noHorizontalOverflow(owner.page,project+" period controls");
     const deletedWeekly=await must(owner,"DELETE",cyclesApi+"/"+weeklyCycleId,{
       expectedVersion:1,expectedDraftRevision:0,
     });
