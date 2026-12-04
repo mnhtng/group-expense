@@ -1,12 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { InlineConfirmation } from "@/components/ui/inline-confirmation";
 import { OptionalNoteField } from "@/components/ui/optional-note-field";
 import { DateDMYInput } from "@/components/ui/date-dmy-input";
 import { todayVietnamISO } from "@/lib/date-format";
+
+const subscribeHydration=()=>()=>{};
+const clientReady=()=>true;
+const serverReady=()=>false;
 
 type Member = { id: string; name: string; role: string };
 export type StoredRecurring = {
@@ -42,6 +46,7 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
   recurringMode?:boolean;recurringRule?:StoredRecurring;creatorId?:string;
 }) {
   const router = useRouter();
+  const hydrated=useSyncExternalStore(subscribeHydration,clientReady,serverReady);
   const recurring=recurringMode || Boolean(recurringRule);
   const [title, setTitle] = useState(recurringRule?.title ?? expense?.title ?? "");
   const [notes, setNotes] = useState(recurringRule?.notes ?? expense?.notes ?? "");
@@ -122,7 +127,7 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
   }, 0n), [rows]);
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current||committedId) return;
+    if (!hydrated||submitting.current||committedId) return;
     if (!occurredOn) { setError("Ngày chi tiêu không hợp lệ. Nhập theo d/m/yyyy."); return; }
     if (!title.trim()) { setStep(0); setError("Nhập tên khoản chi."); return; }
     if(step===0){setStep(1);window.scrollTo({top:0});return;}
@@ -207,7 +212,7 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
     <Link className="block underline" href={`/groups/${groupId}/expenses/${committedId}`}>Xem khoản chi đã lưu</Link>
     <button type="button" className="app-action" onClick={()=>{savedForm.current=false;setCommittedId(null);}}>Tạo khoản chi mới</button>
   </section>;
-  return <form onSubmit={onSubmit} autoComplete="off" className="space-y-5 pb-8">
+  return <form onSubmit={onSubmit} data-ready={hydrated?"true":"false"} inert={!hydrated} autoComplete="off" className="space-y-5 pb-8">
     <div className="app-segments" role="group" aria-label="Bước thêm khoản chi">
       <button type="button" aria-current={step===0?"step":undefined} className={`app-segment ${step===0?"app-segment-active":""}`} onClick={()=>setStep(0)}>Thông tin</button>
       <button type="button" aria-current={step===1?"step":undefined} className={`app-segment ${step===1?"app-segment-active":""}`} onClick={event=>{if(event.currentTarget.form?.reportValidity())setStep(1);}}>Chia tiền</button>
