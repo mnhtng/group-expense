@@ -1,3 +1,4 @@
+import {revalidatePath} from "next/cache";
 import {NextResponse} from "next/server";
 import {withAuthenticatedApi} from "@/lib/security/api-guards";
 import {settlementError} from "@/lib/settlement-cycles/http";
@@ -11,6 +12,10 @@ export const POST=withAuthenticatedApi<Context>(async(request,{params},user)=>{
       return NextResponse.json({error:"Nguồn yêu cầu không hợp lệ."},{status:403});
     const {groupId,cycleId}=await params;
     const result=await settleAutomaticZeroPairs(groupId,cycleId,user.id);
+    if(result.applied>0||result.completed){
+      revalidatePath(`/groups/${groupId}/cycles/${cycleId}`);
+      revalidatePath(`/groups/${groupId}/cycles`);
+    }
     return NextResponse.json(result,{headers:{"Cache-Control":"private, no-store"}});
   }catch(error){return settlementError(error);}
 });
