@@ -1,3 +1,4 @@
+import {revalidatePath} from "next/cache";
 import {NextResponse} from "next/server";
 import {getGroupEngineAccess} from "@/lib/settlement-cycles/engine";
 import {withAuthenticatedApi} from "@/lib/security/api-guards";
@@ -24,11 +25,13 @@ export const POST=withAuthenticatedApi<Context>(async(request,{params},user)=>{
   try{
     const body=await settlementBody(request,["expectedVersion","requestKey","expectedFingerprint"],["expectedDraftRevision"]);
     const {groupId,cycleId}=await params;
-    return NextResponse.json({
-      snapshot:await lockCycleSnapshot(groupId,cycleId,user.id,
+    const snapshot=await lockCycleSnapshot(groupId,cycleId,user.id,
         body.expectedVersion as number,body.requestKey as string,
         body.expectedFingerprint as string,
-        body.expectedDraftRevision===undefined?0:body.expectedDraftRevision as number),
+        body.expectedDraftRevision===undefined?0:body.expectedDraftRevision as number);
+    revalidatePath(`/groups/${groupId}/cycles/${cycleId}`);
+    revalidatePath(`/groups/${groupId}/cycles`);
+    return NextResponse.json({snapshot,
       financialEngineEnabled:(await getGroupEngineAccess(groupId)).financialEngineEnabled,
     });
   }catch(cause){return settlementError(cause);}
