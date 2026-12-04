@@ -4063,18 +4063,26 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
     const ownExit=(await expenseRequest("GET",exitMembership,undefined,otherJar)).body.eligibility;
     assert.equal(ownExit.toPayMinor,"0");
     assert.equal(ownExit.toReceiveMinor,"0");
-    assert.equal(ownExit.uncompletedInvoiceCount,1);
-    assert.equal(ownExit.canLeave,false);
-    assert.equal(ownExit.reason,"creator_confirmation");
-    assert.equal((await expenseRequest("POST",exitMembership,{},otherJar))
-      .response.status,409,"cannot leave when only creator can finalize frozen invoice");
+    assert.equal(ownExit.uncompletedInvoiceCount,0,
+      "valid payer-only invoice must complete automatically when the cycle is sealed");
+    assert.equal(ownExit.canLeave,true);
+    const selfProof=await pool.query(`
+      SELECT e.completed_at,ev.origin,ev.actor_id FROM expenses e
+      JOIN expense_completion_events ev ON ev.expense_id=e.id
+      WHERE e.id=$1`,[selfInvoice.body.id]);
+    assert.equal(selfProof.rows.length,1);
+    assert.ok(selfProof.rows[0].completed_at);
+    assert.equal(selfProof.rows[0].origin,"automatic");
+    assert.equal(selfProof.rows[0].actor_id,null);
+    assert.equal((await pool.query("SELECT count(*)::int n FROM group_settlement_cycle_completions WHERE cycle_id=$1",[exitCycleId])).rows[0].n,1);
     assert.equal((await expenseRequest("POST",
       `${exitInvoices}/${selfInvoice.body.id}/complete`,
       {expectedVersion:1},jar)).response.status,403,
-      "group owner must not finalize B's invoice");
+      "group owner must not manually finalize B's invoice");
     assert.equal((await expenseRequest("POST",
       `${exitInvoices}/${selfInvoice.body.id}/complete`,
-      {expectedVersion:1},otherJar)).response.status,200);
+      {expectedVersion:1},otherJar)).response.status,409,
+      "already automatically completed invoice must not create a duplicate event");
 
     // Recurring template with departed creator must be paused in the SAME
     // membership transaction, never generate invoices for a former member.
