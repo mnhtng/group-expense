@@ -39,6 +39,8 @@ export default async function CycleDetailPage({params,searchParams}:{
     <PageHeader title={titles[view]} context={group.name} backHref={view==="overview"?`/groups/${groupId}/cycles`:base} backLabel={view==="overview"?"Các kỳ":"Quyết toán"}/>
     <div className="space-y-1"><p className="font-medium">{formatDateDMY(selected.periodStart)} – {formatDateDMY(addCalendarDays(selected.periodEnd,-1))}</p>
       <p className="app-caption">{selected.settlementCompletedAt?"Hoàn tất quyết toán":locked?"Đã chốt số liệu":selected.state==="review"?"Chờ kiểm tra":"Đang mở"}</p></div>
+    <p className="app-caption">Cài đặt quyết toán: {settings.requestedEnabled?"Đã bật":"Đang tắt"} · Bù nợ: {settings.requestedBilateralNetting?"Đã bật":"Đang tắt"}</p>
+    {locked&&!selected.settlementCompletedAt&&!settings.effectiveEnabled&&<p className="app-caption">Kỳ đã chốt. Thanh toán theo kỳ chưa hoạt động (Financial Engine); vẫn có thể xem số liệu.</p>}
     {locked&&!selected.settlementCompletedAt&&settings.effectiveEnabled&&settings.requestedBilateralNetting&&
       <AutomaticZeroReconciliation key={cycleId} groupId={groupId} cycleId={cycleId}/>}
     {view==="overview"&&<>
@@ -56,7 +58,7 @@ export default async function CycleDetailPage({params,searchParams}:{
         </section>}
         {progress?<SettlementCycleProgress progress={progress} base={base} userId={user.id} enabled={settings.effectiveEnabled}/>:<section className="app-panel space-y-2"><p className="text-muted-foreground">Còn nợ trong kỳ</p>
           <p className="app-money">{new Intl.NumberFormat("vi-VN").format(BigInt(source.totals.outstandingMinor))} ₫</p>
-          <p className="app-caption">{settings.effectiveEnabled?"Quyết toán đã mở cho nhóm":"Quyết toán chưa mở cho nhóm"}</p>{!selected.settlementCompletedAt&&<p className="app-caption">Chưa tải được chi tiết tiến độ. Hãy tải lại trang.</p>}</section>}
+          <p className="app-caption">{settings.effectiveEnabled?"Thanh toán theo kỳ đang hoạt động":"Thanh toán theo kỳ chưa hoạt động (Financial Engine)"}</p>{!selected.settlementCompletedAt&&<p className="app-caption">Chưa tải được chi tiết tiến độ. Hãy tải lại trang.</p>}</section>}
         <GroupedList>
           {!selected.settlementCompletedAt&&
             <NavigationRow documentNavigation href={base+"?view=settle"} title="Trả nợ" icon="wallet"/>}
