@@ -1,66 +1,15 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { mergeNotificationFeed } from "@/lib/notifications/merge-feed";
 import { formatDateTimeDMY } from "@/lib/date-format";
 import { useRouter } from "next/navigation";
 import {useNotificationUnread} from "@/components/notifications/notification-unread-provider";
-type Notification={
-  id:string;kind:string;title:string;body:string;href:string;
-  readAt:string|null;createdAt:string;actorName:string;groupName:string;
-};
+import type {Notification} from "@/components/notifications/notification-unread-provider";
 export function NotificationInbox(){
   const router=useRouter();
-  const [rows,setRows]=useState<Notification[]>([]);
-  const [nextCursor,setNextCursor]=useState<string|null>(null);
-  const {unread,refresh:refreshUnread}=useNotificationUnread();
-  const [busy,setBusy]=useState(true);
-  const [error,setError]=useState("");
-  const [mutating,setMutating]=useState(false);
-  const [loadingMore,setLoadingMore]=useState(false);
-  const loadedOlder=useRef(false);
-  const load=useCallback(async(cursor?:string)=>{
-    if(cursor){loadedOlder.current=true;setLoadingMore(true);}
-    try{
-      const response=await fetch(`/api/notifications?limit=20${cursor?`&cursor=${cursor}`:""}`,
-        {cache:"no-store",credentials:"same-origin"});
-      if(!response.ok)throw Error("Không thể tải thông báo.");
-      const data=await response.json();
-      setRows(previous=>mergeNotificationFeed(previous,data.notifications,Boolean(cursor)));
-      // Background refresh must not reset a cursor after the user loaded
-      // older pages. The list stays mounted and the scroll remains stable.
-      if(cursor || !loadedOlder.current)setNextCursor(data.nextCursor??null);
-
-      setError("");
-    }catch(e){setError(e instanceof Error?e.message:"Không thể tải thông báo.");}
-    finally{setBusy(false);if(cursor)setLoadingMore(false)}
-  },[]);
-  useEffect(()=>{
-    queueMicrotask(()=>{void load();});
-    const interval=window.setInterval(()=>{if(document.visibilityState==="visible")void load();},30_000);
-    const onFocus=()=>{void load();};
-    window.addEventListener("focus",onFocus);
-    return ()=>{window.clearInterval(interval);window.removeEventListener("focus",onFocus)};
-  },[load]);
+  const {rows,nextCursor,unread,busy,error,mutating,loadingMore,loadMore,markRead,markAll}=useNotificationUnread();
   async function open(row:Notification){
-    if(!row.readAt) {
-      try{
-        const res=await fetch(`/api/notifications/${row.id}`,{method:"PATCH",credentials:"same-origin"});
-        if(!res.ok)throw Error("Mark as read failed");
-        setRows(old=>old.map(x=>x.id===row.id?{...x,readAt:new Date().toISOString()}:x));
-        await refreshUnread();
-      }catch{ /* navigation remains available even if the mark-as-read call fails */ }
-    }
+    if(mutating)return;
+    if(!row.readAt)await markRead(row.id);
     router.push(row.href);
-  }
-  async function markAll(){
-    setMutating(true);
-    try{
-      const res=await fetch("/api/notifications/read-all",{method:"POST",credentials:"same-origin"});
-      if(!res.ok)throw Error("Không thể cập nhật thông báo.");
-      setRows(old=>old.map(x=>({...x,readAt:x.readAt??new Date().toISOString()})));
-      await refreshUnread();
-    }catch(e){setError(e instanceof Error?e.message:"Không thể đánh dấu đã đọc.");}
-    finally{setMutating(false);}
   }
   return <section className="space-y-4">
     <div className="flex items-center justify-between gap-3">
@@ -88,8 +37,8 @@ export function NotificationInbox(){
         </div>
       </button>)}
     </div>
-    {nextCursor&&<button type="button" disabled={loadingMore}
-      onClick={()=>{if(!loadingMore)void load(nextCursor);}}
+    {nextCursor&&<button type="button" disabled={loadingMore||mutating}
+      onClick={()=>{if(!loadingMore)void loadMore();}}
       className="min-h-11 w-full rounded-xl border px-4 py-3 text-sm disabled:opacity-50">
       {loadingMore?"Đang tải...":"Tải thêm"}
     </button>}

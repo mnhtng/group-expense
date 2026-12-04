@@ -24,18 +24,19 @@ async function json<T>(url:string,method="GET",data?:Record<string,unknown>,
   }
   return body as T;
 }
-function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
+function PairDetail({groupId,cycleId,me,member,people,enabled,refreshing,serverRevision,onBegin,onEnd,onUpdated}:{
   groupId:string;cycleId:string;me:string;member:Member;people:Member[];
-  enabled:boolean;onUpdated:(message?:string)=>void;
+  enabled:boolean;refreshing:boolean;serverRevision:string;onBegin:()=>boolean;onEnd:()=>void;onUpdated:(message?:string)=>void;
 }){
-  const router=useRouter(),other=member.id;
-  const [refreshing,startTransition]=useTransition();
+  const other=member.id;
   const root=endpoint(groupId,cycleId);
   const [proposal,setProposal]=useState<BilateralProposalPreview|null>(null);
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState("");
   const [revision,setRevision]=useState(0);
+  const readKey=serverRevision+":"+revision;
+  const [loadedKey,setLoadedKey]=useState("");
   const cashRetryKey=useRef<{fingerprint:string;key:string}|null>(null);
   const retryKey=useRef<{operation:string;key:string}|null>(null);
   const name=(id:string)=>people.find(p=>p.id===id)?.name??"Thành viên";
@@ -45,19 +46,18 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
     void json<BilateralProposalPreview>(root+"/bilateral-proposals?"+q,
       "GET",undefined,ctrl.signal)
       .then(result=>{if(!ctrl.signal.aborted){setProposal(result);setError("");}})
-      .catch(e=>{if(!ctrl.signal.aborted)
-        setError(e instanceof Error?e.message:"Không tải được số dư.");})
-      .finally(()=>{if(!ctrl.signal.aborted)setLoading(false);});
+      .catch(e=>{if(!ctrl.signal.aborted){setProposal(null);
+        setError(e instanceof Error?e.message:"Không tải được số dư.");}})
+      .finally(()=>{if(!ctrl.signal.aborted){setLoadedKey(readKey);setLoading(false);}});
     return ()=>ctrl.abort();
-  },[root,me,other,revision]);
+  },[root,me,other,readKey]);
   const reload=(message?:string)=>{
     setLoading(true);
     setRevision(v=>v+1);
     onUpdated(message);
-    startTransition(()=>router.refresh());
   };
   const run=async(action:"start"|"confirm"|"reject"|"cancel")=>{
-    if(!proposal||saving||refreshing||!enabled)return;
+    if(!proposal||saving||refreshing||!enabled||!onBegin())return;
     const operation=action+":"+proposal.fingerprint;
     if(retryKey.current?.operation!==operation)
       retryKey.current={operation,key:crypto.randomUUID()};
@@ -77,10 +77,10 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
         reload();
       }
       setError(e instanceof Error?e.message:"Không có kết nối. Hãy thử lại.");
-    }finally{setSaving(false);}
+    }finally{setSaving(false);onEnd();}
   };
   const runOneWay=async(action:"start"|"confirm"|"reject"|"cancel",settlementId?:string)=>{
-    if(!proposal||saving||refreshing||!enabled)return;
+    if(!proposal||saving||refreshing||!enabled||!onBegin())return;
     setSaving(true);setError("");
     try{
       if(action==="start"){
@@ -107,9 +107,9 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
     }catch(e){
       if(e&&typeof e==="object"&&"status" in e&&e.status===409){cashRetryKey.current=null;reload();}
       setError(e instanceof Error?e.message:"Không thể xử lý. Hãy thử lại.");
-    }finally{setSaving(false);}
+    }finally{setSaving(false);onEnd();}
   };
-  if(loading)return <p role="status" className="py-3 text-sm text-muted-foreground">Đang tải…</p>;
+  if(loading||loadedKey!==readKey)return <p role="status" className="py-3 text-sm text-muted-foreground">Đang tải…</p>;
   if(!proposal)return <div role="alert" className="space-y-2 text-sm">
     <p>{error||"Không tải được."}</p>
     <button type="button" onClick={()=>reload()} className="min-h-11 underline">Thử lại</button>
@@ -214,10 +214,14 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
   </div>;
 }
 
-function BilateralPairList({groupId,cycleId,me,counterparts,people,enabled}:{
+function BilateralPairList({groupId,cycleId,me,counterparts,people,enabled,serverRevision}:{
   groupId:string;cycleId:string;me:string;counterparts:Member[];
-  people:Member[];enabled:boolean;
+  people:Member[];enabled:boolean;serverRevision:string;
 }){
+  const router=useRouter();
+  const [refreshing,startTransition]=useTransition();
+  const mutation=useRef(false);
+  const [mutating,setMutating]=useState(false);
   const [cards,setCards]=useState<PairCard[]>([]);
   const [selected,setSelected]=useState<string|null>(null);
   const [quickOther,setQuickOther]=useState("");
@@ -225,6 +229,8 @@ function BilateralPairList({groupId,cycleId,me,counterparts,people,enabled}:{
   const [failed,setFailed]=useState(0);
   const [feedback,setFeedback]=useState("");
   const [revision,setRevision]=useState(0);
+  const readKey=serverRevision+":"+revision;
+  const [loadedKey,setLoadedKey]=useState("");
   const name=(id:string)=>people.find(p=>p.id===id)?.name??"Thành viên";
   useEffect(()=>{
     const ctrl=new AbortController();
@@ -253,34 +259,44 @@ function BilateralPairList({groupId,cycleId,me,counterparts,people,enabled}:{
           return aa>bb?-1:aa<bb?1:a.member.name.localeCompare(b.member.name,"vi");
         });
         setCards(found);setFailed(failures);
-      }).finally(()=>{if(!ctrl.signal.aborted)setBusy(false);});
+      }).finally(()=>{if(!ctrl.signal.aborted){setLoadedKey(readKey);setBusy(false);}});
     return ()=>ctrl.abort();
-  },[groupId,cycleId,me,counterparts,revision]);
-  const refresh=(message?:string)=>{setFeedback(message??"");setBusy(true);setRevision(v=>v+1);};
+  },[groupId,cycleId,me,counterparts,readKey]);
+  const locked=busy||refreshing||mutating||loadedKey!==readKey;
+  const begin=()=>{
+    if(mutation.current||locked||!enabled)return false;
+    mutation.current=true;setMutating(true);return true;
+  };
+  const end=()=>{mutation.current=false;setMutating(false);};
+  const refresh=(message?:string)=>{
+    setFeedback(message??"");setBusy(true);setRevision(v=>v+1);
+    startTransition(()=>router.refresh());
+  };
   const visible=quickOther?cards.filter(x=>x.member.id===quickOther):cards;
   return <div className="space-y-3">
     {feedback&&<p role="status" className="rounded-xl bg-secondary p-3 text-sm">{feedback}</p>}
     <label htmlFor="cycle-pair-member" className="block text-sm font-medium">Chọn người</label>
-    <select id="cycle-pair-member" value={quickOther}
+    <select id="cycle-pair-member" value={quickOther} disabled={locked}
       onChange={e=>{setQuickOther(e.target.value);setSelected(e.target.value||null);}}
       style={{height:"48px",minHeight:"48px"}}
       className="h-12 min-h-12 w-full rounded-xl border bg-background px-3 text-base">
       <option value="">Tất cả</option>
       {counterparts.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}
     </select>
-    {busy&&<p role="status" className="text-sm text-muted-foreground">Đang tải công nợ…</p>}
+    {(busy||refreshing)&&<p role="status" className="text-sm text-muted-foreground">Đang tải công nợ…</p>}
     {!busy&&failed>0&&<p role="alert" className="text-sm">
       Không tải được {failed} cặp. <button type="button" className="underline" onClick={()=>refresh()}>Thử lại</button>
     </p>}
     {!busy&&visible.length===0&&failed===0&&<p className="rounded-xl bg-secondary p-3 text-sm">
       {quickOther?"Không có công nợ với người này.":"Không còn cặp công nợ trong kỳ."}
     </p>}
-    {!busy&&visible.map(({member,preview})=>{
+    {visible.map(({member,preview})=>{
       const s=summarizeBilateralPreview(preview),other=member.id,open=selected===other;
       return <article key={other}
         className={"rounded-2xl border p-3 "+(s.hasCompletedSetoff?"bg-secondary/20":"bg-card")}>
         <button type="button" aria-expanded={open}
           aria-controls={"bilateral-pair-"+other}
+          disabled={locked}
           onClick={()=>setSelected(v=>v===other?null:other)}
           className="min-h-12 w-full space-y-1 text-left">
           <span className="flex flex-wrap items-center justify-between gap-2">
@@ -327,23 +343,27 @@ function BilateralPairList({groupId,cycleId,me,counterparts,people,enabled}:{
         </button>
         {open&&<div id={"bilateral-pair-"+other}>
           <PairDetail key={other} groupId={groupId} cycleId={cycleId}
-            me={me} member={member} people={people} enabled={enabled} onUpdated={refresh}/>
+            me={me} member={member} people={people} enabled={enabled&&!locked} refreshing={refreshing||busy||loadedKey!==readKey} serverRevision={serverRevision} onBegin={begin} onEnd={end} onUpdated={refresh}/>
         </div>}
       </article>;
     })}
   </div>;
 }
 
-function BatchCashPanel({groupId,cycleId,userId,people,enabled}:{
-  groupId:string;cycleId:string;userId:string;people:Member[];enabled:boolean;
+function BatchCashPanel({groupId,cycleId,userId,people,enabled,serverRevision}:{
+  groupId:string;cycleId:string;userId:string;people:Member[];enabled:boolean;serverRevision:string;
 }){
   const router=useRouter(),url=endpoint(groupId,cycleId)+"/repayments";
+  const [refreshing,startTransition]=useTransition();
+  const mutation=useRef(false);
   const [pairs,setPairs]=useState<BatchPairPreview[]>([]);
   const [loading,setLoading]=useState(true);
   const [sending,setSending]=useState<string|null>(null);
   const [error,setError]=useState("");
   const [created,setCreated]=useState<string|null>(null);
   const [revision,setRevision]=useState(0);
+  const readKey=serverRevision+":"+revision;
+  const [loadedKey,setLoadedKey]=useState("");
   const key=useRef<{pair:string;id:string}|null>(null);
   const name=(id:string)=>people.find(p=>p.id===id)?.name??"Thành viên";
   useEffect(()=>{
@@ -351,14 +371,15 @@ function BatchCashPanel({groupId,cycleId,userId,people,enabled}:{
     void json<{pairs:BatchPairPreview[]}>(url,"GET",undefined,ctrl.signal)
       .then(x=>{if(!ctrl.signal.aborted){setPairs(x.pairs.filter(p=>
         p.debtorId===userId||p.creditorId===userId));setError("");}})
-      .catch(e=>{if(!ctrl.signal.aborted)
-        setError(e instanceof Error?e.message:"Không thể tải khoản nợ.");})
-      .finally(()=>{if(!ctrl.signal.aborted)setLoading(false);});
+      .catch(e=>{if(!ctrl.signal.aborted){setPairs([]);
+        setError(e instanceof Error?e.message:"Không thể tải khoản nợ.");}})
+      .finally(()=>{if(!ctrl.signal.aborted){setLoadedKey(readKey);setLoading(false);}});
     return ()=>ctrl.abort();
-  },[url,userId,revision]);
+  },[url,userId,readKey]);
   const pay=async(p:BatchPairPreview)=>{
     const pair=p.debtorId+":"+p.creditorId+":"+p.fingerprint;
-    if(sending)return;
+    if(mutation.current||sending||loading||refreshing||loadedKey!==readKey||!enabled)return;
+    mutation.current=true;
     if(key.current?.pair!==pair)key.current={pair,id:crypto.randomUUID()};
     setSending(pair);setError("");
     try{
@@ -368,13 +389,13 @@ function BatchCashPanel({groupId,cycleId,userId,people,enabled}:{
         expectedFingerprint:p.fingerprint,
       });
       setCreated(result.id);key.current=null;setLoading(true);setRevision(x=>x+1);
-      router.refresh();
+      startTransition(()=>router.refresh());
     }catch(e){
       if(e&&typeof e==="object"&&"status" in e&&e.status===409){
         key.current=null;setLoading(true);setRevision(x=>x+1);
       }
       setError(e instanceof Error?e.message:"Không tạo được khoản trả.");
-    }finally{setSending(null);}
+    }finally{mutation.current=false;setSending(null);}
   };
   return <section className="space-y-3 rounded-3xl border bg-card p-4">
     <h2 className="text-base font-semibold">Trả tiền</h2>
@@ -400,7 +421,7 @@ function BatchCashPanel({groupId,cycleId,userId,people,enabled}:{
         </p>}
         {opposite&&<CycleViewLink className="block text-sm underline"
           href={"/groups/"+groupId+"/cycles/"+cycleId+"?view=settle"}>Bù nợ trước</CycleViewLink>}
-        <button type="button" disabled={!enabled||Boolean(sending)}
+        <button type="button" disabled={!enabled||loading||refreshing||loadedKey!==readKey||Boolean(sending)}
           onClick={()=>void pay(p)}
           className="min-h-12 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">
           {sending?"Đang xử lý…":copy.label}
@@ -415,10 +436,10 @@ function BatchCashPanel({groupId,cycleId,userId,people,enabled}:{
 }
 export function SettlementCycleFinancePanel({groupId,cycleId,
   currentUserId,currentUserName,counterparts,requestedEnabled,
-  bilateralEnabled,financialEngineEnabled,mode="bilateral"}:{
+  bilateralEnabled,financialEngineEnabled,serverRevision,mode="bilateral"}:{
   groupId:string;cycleId:string;currentUserId:string;currentUserName:string;
   counterparts:Member[];requestedEnabled:boolean;bilateralEnabled:boolean;
-  financialEngineEnabled:boolean;mode?:"bilateral"|"cash";
+  financialEngineEnabled:boolean;serverRevision:string;mode?:"bilateral"|"cash";
 }){
   const people=[{id:currentUserId,name:currentUserName},...counterparts];
   const financeReady=financialEngineEnabled&&requestedEnabled;
@@ -429,10 +450,10 @@ export function SettlementCycleFinancePanel({groupId,cycleId,
     </p>}
     {mode==="bilateral"&&bilateralEnabled&&counterparts.length>0&&
       <BilateralPairList groupId={groupId} cycleId={cycleId} me={currentUserId}
-        counterparts={counterparts} people={people} enabled={financeReady&&bilateralEnabled}/>}
+        counterparts={counterparts} people={people} enabled={financeReady&&bilateralEnabled} serverRevision={serverRevision}/>}
     {mode==="bilateral"&&bilateralEnabled&&counterparts.length===0&&
       <p className="rounded-xl bg-secondary p-3 text-sm">Chưa có người để bù nợ.</p>}
     {mode==="cash"&&requestedEnabled&&<BatchCashPanel groupId={groupId}
-      cycleId={cycleId} userId={currentUserId} people={people} enabled={financeReady}/>}
+      cycleId={cycleId} userId={currentUserId} people={people} enabled={financeReady} serverRevision={serverRevision}/>}
   </div>;
 }

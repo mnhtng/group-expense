@@ -139,6 +139,6 @@ test("finance UI discovers all counterparts, stays actor-scoped, and preserves s
   assert.match(view,/\/settlements/);
   assert.match(view,/cashActionCopy/);
   assert.match(view,/const financeReady=financialEngineEnabled&&requestedEnabled/);
-  assert.match(view,/disabled=\{!enabled\|\|Boolean\(sending\)\}/);
+  assert.match(view,/disabled=\{!enabled\|\|loading\|\|refreshing\|\|loadedKey!==readKey\|\|Boolean\(sending\)\}/);
   assert.doesNotMatch(view,/<details|window\.confirm|financialEngineEnabled\s*=\s*true/i);
 });

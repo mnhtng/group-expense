@@ -391,9 +391,10 @@ export async function lockCycleSnapshot(groupId:string,cycleId:string,
          obligationCount:t.obligationCount,financialSettlement:false})],
     );
     // The locked snapshot is immutable; the automatic ledger is separate.
-    await settleAutomaticZeroPairs(groupId,cycleId,actorId,client);
-    // If the period had nothing unpaid, close it as part of the snapshot lock.
-    await recordEligibleCycleCompletions(client,groupId,[cycleId],actorId);
+    const reconciliation=await settleAutomaticZeroPairs(groupId,cycleId,actorId,client);
+    // Preserve the original no-debt completion on lock when engine is off.
+    // Enabled reconciliation already checked every sealed invoice exactly once.
+    if(!reconciliation.enabled)await recordEligibleCycleCompletions(client,groupId,[cycleId],actorId);
     return snapshotRecord(insert.rows[0]);
   });
 }

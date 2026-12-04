@@ -291,6 +291,7 @@ async function scenario(engine,project,options,actors){
       "INSERT INTO group_members(group_id,user_id,role) VALUES($1,$2,'member')",
       [uiGroupId,member.id]);
     await owner.page.getByRole("link",{name:"Thêm khoản",exact:true}).click();
+    await owner.page.locator('form[data-ready="true"]').waitFor();
     await owner.page.getByLabel("Tên khoản chi",{exact:true}).fill("RR002 chia tiền lẻ");
     await owner.page.getByRole("button",{name:"Thêm ghi chú",exact:true}).click();
     await owner.page.getByLabel("Ghi chú",{exact:true}).fill("Giữ nội dung khi đổi bước");
@@ -309,9 +310,22 @@ async function scenario(engine,project,options,actors){
     const expensePost=await observeBrowserPost(owner.page,"/api/groups/"+uiGroupId+"/expenses",
       ()=>owner.page.getByRole("button",{name:"Tạo khoản chi",exact:true}).click());
     assert.equal(expensePost.status(),201,"two-step form must commit a real expense");
-    const uiExpenseId=(await expensePost.json()).id;
-    await owner.page.waitForURL("**/expenses/"+uiExpenseId);
+    await owner.page.waitForURL(/\/expenses\/[0-9a-f-]{36}$/);
+    const uiExpenseId=new URL(owner.page.url()).pathname.split("/").at(-1);
     await owner.page.getByRole("heading",{name:"RR002 chia tiền lẻ",exact:true}).waitFor();
+    // Real browser history, not a direct reload of the create form.
+    await owner.page.goBack();
+    await owner.page.waitForURL("**/groups/"+uiGroupId);
+    await owner.page.getByRole("link",{name:"Thêm khoản",exact:true}).click();
+    await owner.page.locator('form[data-ready="true"]').waitFor();
+    assert.equal(await owner.page.getByLabel("Tên khoản chi",{exact:true}).inputValue(),"");
+    await owner.page.getByLabel("Tên khoản chi",{exact:true}).fill("Back regression");
+    await owner.page.getByRole("button",{name:"Tiếp",exact:true}).click();
+    assert.equal(await owner.page.getByLabel("Tên món 1",{exact:true}).inputValue(),"");
+    assert.equal(await owner.page.getByLabel("Đơn giá (VND)",{exact:true}).inputValue(),"");
+    assert.equal(await owner.page.getByRole("button",{name:"Tạo khoản chi",exact:true}).isEnabled(),true);
+    assert.equal(await owner.page.getByRole("button",{name:"Đang lưu...",exact:true}).count(),0);
+    await owner.page.goto(ORIGIN+"/groups/"+uiGroupId+"/expenses/"+uiExpenseId);
     await owner.page.getByRole("link",{name:"Các món",exact:true}).click();
     await owner.page.getByText("Bữa tối",{exact:true}).waitFor();
     const stored=await pool.query(
@@ -327,6 +341,9 @@ async function scenario(engine,project,options,actors){
     }
 
     await owner.page.goto(ORIGIN+"/groups/"+uiGroupId+"/expenses/new");
+    // Direct document navigation (WebKit) can expose SSR inputs before React
+    // is ready. Wait for the actual application hydration contract on every entry.
+    await owner.page.locator('form[data-ready="true"]').waitFor();
     assert.equal(await owner.page.getByLabel("Tên khoản chi",{exact:true}).inputValue(),"");
     await owner.page.getByLabel("Tên khoản chi",{exact:true}).fill("Fresh form test");
     await owner.page.getByRole("button",{name:"Tiếp",exact:true}).click();
@@ -851,6 +868,79 @@ async function scenario(engine,project,options,actors){
       storageState:await owner.context.storageState()});
     try{
       const offlinePage=await offlineContext.newPage();
+      // A real server commit whose response is lost to the browser. Editing
+      // the form must not create a second invoice with a different key.
+      const expensePath="/api/groups/"+uiGroupId+"/expenses";
+      const expenseMatcher=url=>new URL(url).pathname===expensePath;
+      let lostCommit=0;
+      await offlinePage.route(expenseMatcher,async route=>{
+        if(route.request().method()!=="POST"){await route.continue();return;}
+        const committed=await route.fetch();
+        assert.equal(committed.status(),201);
+        lostCommit++;
+        await route.abort("failed");
+      });
+      await offlinePage.goto(ORIGIN+"/groups/"+uiGroupId+"/expenses/new");
+      await offlinePage.locator('form[data-ready="true"]').waitFor();
+      await offlinePage.getByLabel("Tên khoản chi",{exact:true}).fill("RR002 lost response");
+      await offlinePage.getByRole("button",{name:"Tiếp",exact:true}).click();
+      await offlinePage.getByLabel("Tên món 1",{exact:true}).fill("Original payload");
+      await offlinePage.getByLabel("Đơn giá (VND)",{exact:true}).fill("12345");
+      await offlinePage.getByRole("button",{name:"Tạo khoản chi",exact:true}).click();
+      await offlinePage.getByRole("button",{name:"Kiểm tra và lưu lại yêu cầu trước",exact:true}).waitFor();
+      assert.equal(lostCommit,1);
+      await offlinePage.unroute(expenseMatcher);
+      await offlinePage.getByLabel("Đơn giá (VND)",{exact:true}).fill("23456");
+      await offlinePage.getByRole("button",{name:"Tạo khoản chi",exact:true}).click();
+      await offlinePage.getByText("Lần lưu trước chưa rõ kết quả. Hãy xử lý yêu cầu cũ trước khi tạo khoản chi khác.",{exact:true}).waitFor();
+      await offlinePage.getByRole("button",{name:"Kiểm tra và lưu lại yêu cầu trước",exact:true}).click();
+      await offlinePage.waitForURL(/\/expenses\/[0-9a-f-]{36}$/);
+      assert.ok(!offlinePage.url().endsWith("/new"));
+      const lostRows=await pool.query("SELECT total_minor::text FROM expenses WHERE group_id=$1 AND title='RR002 lost response'",[uiGroupId]);
+      assert.deepEqual(lostRows.rows,[{total_minor:"12345"}]);
+
+      // Real account-scoped notification reads and an intercepted stale GET.
+      const noticeTitle="RR002 scoped "+randomUUID();
+      await pool.query("SELECT sc009_emit_notice($1,$2,$3,$4,$5,'cycle_locked',$6,'Synthetic notification',$7)",
+        [groupId,cycleId,owner.id,other.id,"rr002:"+randomUUID(),noticeTitle,detail]);
+      await offlinePage.goto(ORIGIN+"/activity");
+      await offlinePage.getByText(noticeTitle,{exact:true}).waitFor();
+      const beforeCount=(await must(owner,"GET","/api/notifications?limit=20")).unreadCount;
+      assert.ok(beforeCount>0);
+      await offlinePage.getByText(beforeCount+" chưa đọc",{exact:true}).waitFor();
+      await offlinePage.getByLabel(beforeCount+" thông báo chưa đọc",{exact:true}).waitFor();
+      let releaseStale;
+      const staleGate=new Promise(resolve=>{releaseStale=resolve;});
+      let staleStarted;
+      const staleSeen=new Promise(resolve=>{staleStarted=resolve;});
+      const noticeMatcher=url=>new URL(url).pathname==="/api/notifications";
+      let interceptedStale=false;
+      await offlinePage.route(noticeMatcher,async route=>{
+        if(interceptedStale){await route.continue();return;}
+        interceptedStale=true;
+        const prior=await route.fetch();
+        staleStarted();
+        await staleGate;
+        try{await route.fulfill({response:prior});}catch{/* browser cancelled stale request */}
+      });
+      try{
+        await offlinePage.evaluate(()=>window.dispatchEvent(new Event("focus")));
+        await Promise.race([staleSeen,sleep(10000).then(()=>{throw Error("stale feed not intercepted");})]);
+        await offlinePage.getByRole("button",{name:"Đọc tất cả",exact:true}).click();
+        await offlinePage.getByText("0 chưa đọc",{exact:true}).waitFor();
+        releaseStale();
+        assert.equal((await must(owner,"GET","/api/notifications?limit=20")).unreadCount,0);
+        assert.equal(await offlinePage.getByLabel(/thông báo chưa đọc/).count(),0);
+      }finally{releaseStale();await offlinePage.unroute(noticeMatcher);}
+      // Switch to another real authenticated session in the same browser.
+      await offlineContext.clearCookies();
+      await offlineContext.addCookies(await other.context.cookies(ORIGIN));
+      await offlinePage.goto(ORIGIN+"/activity");
+      const otherFeed=await must(other,"GET","/api/notifications?limit=20");
+      await offlinePage.getByText(otherFeed.unreadCount+" chưa đọc",{exact:true}).waitFor();
+      assert.equal(await offlinePage.getByText(noticeTitle,{exact:true}).count(),0);
+      await offlineContext.clearCookies();
+      await offlineContext.addCookies(await owner.context.cookies(ORIGIN));
       const reconciliationPath=apiFor(groupId,cycleId)+"/reconciliation";
       const matchesReconciliation=url=>
         new URL(url).pathname===reconciliationPath;

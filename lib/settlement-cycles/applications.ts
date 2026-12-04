@@ -230,6 +230,9 @@ export async function applyBilateralNoncash(groupId:string,cycleId:string,
       // Force deferred check *before* returning success; all changes
       // still rollback together if conservation fails.
       await client.query("SET CONSTRAINTS bn004_conservation_on_commit IMMEDIATE");
+      // A batch can insert another application in the same transaction. Restore
+      // deferred mode ONLY after verifying the current complete allocation set.
+      await client.query("SET CONSTRAINTS bn004_conservation_on_commit DEFERRED");
       // Two independently recorded approvals now back this immutable
       // noncash discharge. Only then may a fully settled invoice complete.
       const invoices=await client.query<{expense_id:string}>(
@@ -243,7 +246,9 @@ export async function applyBilateralNoncash(groupId:string,cycleId:string,
         client,groupId,invoices.rows.map(r=>r.expense_id),actorId,
       );
       // For paired cash, pending intent defers completion until confirmation.
-      await recordEligibleCycleCompletions(client,groupId,[cycleId],actorId);
+      // Automatic batches reconcile the sealed period once after all pairs.
+      // Manual/paired cash paths retain their immediate completion check.
+      if(!automatic)await recordEligibleCycleCompletions(client,groupId,[cycleId],actorId);
       const saved=await client.query<Stored>(
         `SELECT ${applicationColumns} FROM group_settlement_bilateral_applications
          WHERE id=$1`,[id]);
