@@ -3,7 +3,7 @@
 import Link from "next/link";
 import {CycleViewLink} from "@/components/ui/app-screen";
 import {useRouter} from "next/navigation";
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useRef,useState,useTransition} from "react";
 import type {BilateralProposalPreview} from "@/lib/settlement-cycles/proposals";
 import type {BatchPairPreview} from "@/lib/settlement-cycles/repayments";
 import {summarizeBilateralPreview,cashActionCopy} from "@/lib/settlement-cycles/finance-ux";
@@ -29,6 +29,7 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
   enabled:boolean;onUpdated:(message?:string)=>void;
 }){
   const router=useRouter(),other=member.id;
+  const [refreshing,startTransition]=useTransition();
   const root=endpoint(groupId,cycleId);
   const [proposal,setProposal]=useState<BilateralProposalPreview|null>(null);
   const [loading,setLoading]=useState(true);
@@ -53,10 +54,10 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
     setLoading(true);
     setRevision(v=>v+1);
     onUpdated(message);
-    router.refresh();
+    startTransition(()=>router.refresh());
   };
   const run=async(action:"start"|"confirm"|"reject"|"cancel")=>{
-    if(!proposal||saving||!enabled)return;
+    if(!proposal||saving||refreshing||!enabled)return;
     const operation=action+":"+proposal.fingerprint;
     if(retryKey.current?.operation!==operation)
       retryKey.current={operation,key:crypto.randomUUID()};
@@ -79,7 +80,7 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
     }finally{setSaving(false);}
   };
   const runOneWay=async(action:"start"|"confirm"|"reject"|"cancel",settlementId?:string)=>{
-    if(!proposal||saving||!enabled)return;
+    if(!proposal||saving||refreshing||!enabled)return;
     setSaving(true);setError("");
     try{
       if(action==="start"){
@@ -163,7 +164,7 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
 
     </div>}
     {!pending&&p.oneWay&&BigInt(p.remainingDueMinor)>0n&&BigInt(p.pendingMinor)===0n&&proposal.pendingCashRequests.length===0&&p.remainingDebtorId&&
-      <button type="button" disabled={saving||!enabled} onClick={()=>void runOneWay("start")}
+      <button type="button" disabled={saving||refreshing||!enabled} onClick={()=>void runOneWay("start")}
         className="min-h-12 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">
         {saving?"Đang xử lý…":p.remainingDebtorId===me?"Đã chuyển tiền":"Đã nhận tiền"}
       </button>}
@@ -172,11 +173,11 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
       <p className="text-sm font-medium">{money(request.amountMinor)} · {request.initiatedBy===me?"Chờ "+member.name+" xác nhận":"Chờ bạn xác nhận"}</p>
       {!request.withinCycle?<Link href={"/groups/"+groupId+"/settlements/"+request.id} className="text-sm underline">Xem khoản thanh toán nhiều kỳ</Link>:
         <div className="flex flex-wrap gap-2">
-          {request.initiatedBy!==me&&<button type="button" disabled={saving||!enabled} onClick={()=>void runOneWay("confirm",request.id)}
+          {request.initiatedBy!==me&&<button type="button" disabled={saving||refreshing||!enabled} onClick={()=>void runOneWay("confirm",request.id)}
             className="min-h-12 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">
             {request.debtorId===me?"Đã chuyển tiền":"Đã nhận tiền"}
           </button>}
-          <button type="button" disabled={saving||!enabled} onClick={()=>void runOneWay(request.initiatedBy===me?"cancel":"reject",request.id)}
+          <button type="button" disabled={saving||refreshing||!enabled} onClick={()=>void runOneWay(request.initiatedBy===me?"cancel":"reject",request.id)}
             className="min-h-12 rounded-xl border px-4 text-sm">{request.initiatedBy===me?"Hủy":"Từ chối"}</button>
         </div>}
     </div>)}
@@ -193,15 +194,15 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,onUpdated}:{
       </p>}
     {!completed&&<div className="flex flex-wrap gap-2">
       {(canStart||canConfirm)&&<button type="button"
-        disabled={saving||!enabled}
+        disabled={saving||refreshing||!enabled}
         onClick={()=>void run(canConfirm?"confirm":"start")}
         className="min-h-12 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">
         {saving?"Đang xử lý…":myAction}
       </button>}
-      {pending&&initiatedByMe&&<button type="button" disabled={saving||!enabled}
+      {pending&&initiatedByMe&&<button type="button" disabled={saving||refreshing||!enabled}
         onClick={()=>void run("cancel")}
         className="min-h-12 rounded-xl border px-4 text-sm">Hủy</button>}
-      {pending&&!initiatedByMe&&<button type="button" disabled={saving||!enabled}
+      {pending&&!initiatedByMe&&<button type="button" disabled={saving||refreshing||!enabled}
         onClick={()=>void run("reject")}
         className="min-h-12 rounded-xl border px-4 text-sm">Từ chối</button>}
     </div>}
