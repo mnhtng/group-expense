@@ -358,7 +358,7 @@ async function scenario(engine,project,options,actors){
     assert.equal(await owner.page.getByRole("checkbox",{
       name:/Cho phép bù nợ/
     }).isChecked(),true);
-    await owner.page.getByText("Chưa kích hoạt",{exact:true}).first().waitFor();
+    await owner.page.getByText("Thanh toán chưa hoạt động",{exact:true}).first().waitFor();
     await noHorizontalOverflow(owner.page,project+" manage");
     await admin.page.goto(ORIGIN+"/groups/"+groupId+"/manage?section=cycle");
     assert.equal(await admin.page.getByRole("heading",{
@@ -526,7 +526,12 @@ async function scenario(engine,project,options,actors){
     await owner.page.getByRole("heading",{name:"Kiểm tra số liệu"}).waitFor();
     await owner.page.getByRole("button",{
       name:"Kiểm tra số liệu"}).click();
-    await owner.page.getByText("Chưa chốt").waitFor();
+    await owner.page.getByText("Chưa chốt",{exact:true}).waitFor();
+    await owner.page.getByText(/Cặp công nợ \(/).click();
+    await owner.page.getByText(/Hóa đơn trong kỳ \(/).click();
+    await owner.page.getByText("RR002 owner-paid dinner",{exact:true}).waitFor();
+    await owner.page.getByText("Mã kiểm tra số liệu",{exact:true}).click();
+    assert.match(await owner.page.locator("code").filter({hasText:/^[0-9a-f]{64}$/}).first().innerText(),/^[0-9a-f]{64}$/);
     const lock=owner.page.getByRole("button",{
       name:"Chốt số liệu"});
     assert.equal(await lock.isDisabled(),true,"Lock must require explicit consent");
@@ -714,7 +719,9 @@ async function scenario(engine,project,options,actors){
 
     // Server-rendered original source links; live totals are identical on
     // page 1 and page 2, never recomputed from 50 visible rows.
-    await owner.page.goto(ORIGIN+detail+"?view=sources");
+    await owner.page.goto(ORIGIN+detail);
+    await owner.page.getByRole("link",{name:/Khoản trong kỳ/}).first().click();
+    await owner.page.waitForURL(url=>url.searchParams.get("view")==="sources");
     await owner.page.getByRole("heading",{name:"Khoản trong kỳ",exact:true}).first().waitFor();
     const src=owner.page.getByRole("region",{name:"Khoản trong kỳ"});
     await src.getByText("Chi tiết số tiền",{exact:true}).click();
@@ -737,7 +744,13 @@ async function scenario(engine,project,options,actors){
 
     // Signed sent/received controls remain truly disabled until the
     // group owner enables Financial Engine, without showing approval UI.
-    await owner.page.goto(ORIGIN+detail+"?view=settle");
+    await owner.page.goto(ORIGIN+detail);
+    await owner.page.getByRole("link",{name:"Trả nợ",exact:true}).click();
+    await owner.page.waitForURL(url=>url.searchParams.get("view")==="settle");
+    await owner.page.getByRole("link",{name:"Trả tiền",exact:true}).click();
+    await owner.page.waitForURL(url=>url.searchParams.get("mode")==="cash");
+    await owner.page.getByRole("link",{name:"Bù nợ",exact:true}).click();
+    await owner.page.waitForURL(url=>url.searchParams.get("view")==="settle"&&!url.searchParams.has("mode"));
     const selector=owner.page.getByLabel("Chọn người");
     await selector.selectOption({label:other.name});
     await assertTapTarget(selector,"counterparty selector");
