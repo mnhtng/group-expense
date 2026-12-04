@@ -8,7 +8,7 @@ export function NotificationInbox(){
   const {rows,nextCursor,unread,busy,error,mutating,loadingMore,loadMore,markRead,markAll}=useNotificationUnread();
   async function open(row:Notification){
     if(mutating)return;
-    if(!row.readAt)await markRead(row.id);
+    if(!row.readAt&&!await markRead(row.id))return;
     router.push(row.href);
   }
   return <section className="space-y-4">
@@ -23,7 +23,7 @@ export function NotificationInbox(){
       Chưa có thông báo.
     </p>}
     <div className="space-y-3">
-      {rows.map(row=><button type="button" key={row.id} onClick={()=>void open(row)}
+      {rows.map(row=><button type="button" key={row.id} disabled={mutating} onClick={()=>void open(row)}
         className={`block w-full rounded-2xl border p-4 text-left ${row.readAt?"bg-card":"bg-secondary"}`}>
         <div className="flex items-start gap-3">
           {!row.readAt&&<span aria-label="Chưa đọc" className="mt-2 h-2 w-2 shrink-0 rounded-full bg-primary"/>}
