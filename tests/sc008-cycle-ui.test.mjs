@@ -79,7 +79,7 @@ test("SC-008 never enables money through frontend opt-in, and requires real pair
   assert.match(view,/intent\?\.status==="pending"/);
   assert.match(view,/canStart\|\|canConfirm/);
   assert.match(view,/run\(canConfirm\?"confirm":"start"\)/);
-  assert.match(view,/disabled=\{saving\|\|!enabled\}/);
+  assert.match(view,/disabled=\{saving\|\|refreshing\|\|!enabled\}/);
   assert.match(view,/crypto\.randomUUID\(\)/);
   assert.match(view,/e\.status===409/);
   assert.match(view,/Đã bù/);
