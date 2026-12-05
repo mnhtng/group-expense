@@ -40,8 +40,8 @@ export default async function CycleDetailPage({params,searchParams}:{
     <PageHeader title={titles[view]} context={group.name} backHref={view==="overview"?`/groups/${groupId}/cycles`:base} backLabel={view==="overview"?"Các kỳ":"Quyết toán"}/>
     <div className="space-y-1"><p className="font-medium">{formatDateDMY(selected.periodStart)} – {formatDateDMY(addCalendarDays(selected.periodEnd,-1))}</p>
       <p className="app-caption">{selected.settlementCompletedAt?"Hoàn tất quyết toán":locked?"Đã chốt số liệu":selected.state==="review"?"Chờ kiểm tra":"Đang mở"}</p></div>
-    <p className="app-caption">Cài đặt quyết toán: {settings.requestedEnabled?"Đã bật":"Đang tắt"} · Bù nợ: {settings.requestedBilateralNetting?"Đã bật":"Đang tắt"}</p>
-    {locked&&!selected.settlementCompletedAt&&!settings.effectiveEnabled&&<p className="app-caption">Kỳ đã chốt. Thanh toán theo kỳ chưa hoạt động (Financial Engine); vẫn có thể xem số liệu.</p>}
+    <section aria-label="Trạng thái quyết toán" className="app-panel space-y-1"><p className="font-medium">{settings.effectiveEnabled?"Thanh toán theo kỳ đang hoạt động":"Thanh toán theo kỳ chưa hoạt động (Financial Engine)"}</p><p className="app-caption">Chuẩn bị kỳ: {settings.requestedEnabled?"Đã cấu hình":"Đang tắt"} · Bù nợ: {settings.requestedBilateralNetting?(settings.effectiveEnabled?"Đang hoạt động":"Đã cấu hình, chưa hoạt động"):"Đang tắt"}</p></section>
+    {locked&&!selected.settlementCompletedAt&&!settings.effectiveEnabled&&<p className="app-caption">Kỳ đã chốt. Bạn vẫn có thể xem số liệu; cần bật Financial Engine để thanh toán và tự động hoàn thành kỳ đủ điều kiện.</p>}
     {locked&&!selected.settlementCompletedAt&&settings.effectiveEnabled&&
       <AutomaticZeroReconciliation key={cycleId} groupId={groupId} cycleId={cycleId}/>}
     {view==="overview"&&<>

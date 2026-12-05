@@ -1,17 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { SettlementSettingsView } from "@/lib/settlement-cycles/settings";
 
 type Member={id:string;name:string;role:string};
 
 export function SettlementCycleSettingsPanel({
-  groupId,initial,members,
+  groupId,initial,members,showEngineStatus=true,
 }:{
-  groupId:string;initial:SettlementSettingsView;members:Member[];
+  groupId:string;initial:SettlementSettingsView;members:Member[];showEngineStatus?:boolean;
 }) {
   const router=useRouter();
+  const [refreshing,startTransition]=useTransition();
   const [requestedEnabled,setEnabled]=useState(initial.requestedEnabled);
   const [requestedBilateralNetting,setNetting]=useState(initial.requestedBilateralNetting);
   const [selectedMember,setSelectedMember]=useState("");
@@ -25,6 +26,7 @@ export function SettlementCycleSettingsPanel({
     requestedBilateralNetting!==initial.requestedBilateralNetting;
 
   async function request(url:string,method:"PATCH"|"POST",payload:object) {
+    if(busy||refreshing)return;
     setBusy(true);setError("");setInfo("");
     try {
       const response=await fetch(url,{
@@ -40,28 +42,28 @@ export function SettlementCycleSettingsPanel({
             : "Không thể cập nhật cấu hình.");
       }
       setInfo("Đã lưu lựa chọn quyết toán của nhóm.");
-      router.refresh();
+      startTransition(()=>router.refresh());
     } catch(cause) {
       setError(cause instanceof Error?cause.message:"Lỗi kết nối. Vui lòng thử lại.");
     } finally {setBusy(false);}
   }
   return <section aria-labelledby="settlement-preparation" className="space-y-4 rounded-3xl border bg-card p-5">
     <div className="space-y-1">
-      <h2 id="settlement-preparation" className="text-lg font-semibold">Quyết toán</h2>
+      <h2 id="settlement-preparation" className="text-lg font-semibold">Cấu hình quyết toán</h2>
 
     </div>
     <div className="rounded-2xl bg-secondary/70 p-3 text-sm">
       <dl className="space-y-2">
-        <div className="flex flex-wrap justify-between gap-2"><dt>Cài đặt quyết toán</dt><dd className="font-semibold">{initial.requestedEnabled?"Đã bật":"Đang tắt"}</dd></div>
-        <div className="flex flex-wrap justify-between gap-2"><dt>Cho phép bù nợ</dt><dd className="font-semibold">{initial.requestedBilateralNetting?"Đã bật":"Đang tắt"}</dd></div>
-        <div className="flex flex-wrap justify-between gap-2"><dt>Financial Engine</dt><dd className="font-semibold">{initial.effectiveEnabled?"Thanh toán đang hoạt động":"Thanh toán chưa hoạt động"}</dd></div>
+        <div className="flex flex-wrap justify-between gap-2"><dt>Chuẩn bị và chốt kỳ</dt><dd className="font-semibold">{initial.requestedEnabled?"Đã bật":"Đang tắt"}</dd></div>
+        <div className="flex flex-wrap justify-between gap-2"><dt>Cấu hình bù nợ</dt><dd className="font-semibold">{initial.requestedBilateralNetting?"Đã bật":"Đang tắt"}</dd></div>
+        {showEngineStatus&&<div className="flex flex-wrap justify-between gap-2"><dt>Financial Engine</dt><dd className="font-semibold">{initial.effectiveEnabled?"Thanh toán đang hoạt động":"Thanh toán chưa hoạt động"}</dd></div>}
       </dl>
-      {initial.requestedEnabled&&!initial.effectiveEnabled&&<p className="app-caption mt-2">Đã bật cài đặt quyết toán; có thể chuẩn bị và chốt kỳ. Chủ nhóm cần kiểm tra Financial Engine để mở thanh toán.</p>}
+      {showEngineStatus&&initial.requestedEnabled&&!initial.effectiveEnabled&&<p className="app-caption mt-2">Đã bật cài đặt quyết toán; có thể chuẩn bị và chốt kỳ. Chủ nhóm cần kiểm tra Financial Engine để mở thanh toán.</p>}
       {dirty&&<p className="app-caption mt-2">Có thay đổi chưa lưu.</p>}
     </div>
     {initial.canManage&&<div className="space-y-4">
       <label className="flex min-h-12 items-center gap-3 rounded-xl border p-3 text-sm">
-        <input type="checkbox" checked={requestedEnabled} disabled={busy}
+        <input type="checkbox" checked={requestedEnabled} disabled={busy||refreshing}
           onChange={e=>{
             setEnabled(e.target.checked);
             if(!e.target.checked)setNetting(false);
@@ -71,13 +73,13 @@ export function SettlementCycleSettingsPanel({
       </label>
       <label className="flex min-h-12 items-center gap-3 rounded-xl border p-3 text-sm">
         <input type="checkbox" checked={requestedBilateralNetting}
-          disabled={busy||!requestedEnabled}
+          disabled={busy||refreshing||!requestedEnabled}
           onChange={e=>setNetting(e.target.checked)}
           className="size-5 shrink-0 accent-primary"/>
         <span>Cho phép bù nợ</span>
       </label>
 
-      <button type="button" disabled={!dirty||busy}
+      <button type="button" disabled={!dirty||busy||refreshing}
         onClick={()=>void request(base+"/settings","PATCH",{
           expectedVersion:initial.version,requestedEnabled,requestedBilateralNetting,
         })}
@@ -92,7 +94,7 @@ export function SettlementCycleSettingsPanel({
         ? <p className="text-sm text-muted-foreground">Chưa ủy quyền cho thành viên nào.</p>
         : delegates.map(m=><div key={m.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3">
             <span className="text-sm font-medium">{m.name}</span>
-            <button type="button" disabled={busy}
+            <button type="button" disabled={busy||refreshing}
               onClick={()=>void request(base+"/managers","POST",{
                 action:"revoke",memberId:m.id,
               })}
@@ -102,13 +104,13 @@ export function SettlementCycleSettingsPanel({
           </div>)}
       {available.length>0&&<div className="flex flex-wrap gap-2">
         <select aria-label="Chọn thành viên được ủy quyền"
-          value={selectedMember} disabled={busy}
+          value={selectedMember} disabled={busy||refreshing}
           onChange={e=>setSelectedMember(e.target.value)}
           className="min-h-12 min-w-0 flex-1 rounded-xl border bg-background px-3 text-base">
           <option value="">Chọn thành viên</option>
           {available.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}
         </select>
-        <button type="button" disabled={!selectedMember||busy}
+        <button type="button" disabled={!selectedMember||busy||refreshing}
           onClick={()=>void request(base+"/managers","POST",{
             action:"grant",memberId:selectedMember,
           })}
