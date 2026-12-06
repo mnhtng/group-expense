@@ -25,7 +25,7 @@ test("period creation stays compact with valid date defaults; completed overview
   const panel=read("components/groups/settlement-cycle-lifecycle-panel.tsx");
   assert.match(panel,/candidate<=today/);
   assert.match(panel,/!cycles\.some\(c=>start<c\.periodEnd&&end>c\.periodStart\)/);
-  assert.match(panel,/formRef\.current\.open=true/);
-  assert.match(panel,/<details ref=\{formRef\} id="manual-cycle-form"/);
+  assert.match(panel,/setFormOpen\(true\)/);
+  assert.match(panel,/<div ref=\{formRef\} id="manual-cycle-form"/);
   assert.match(read("app/(app)/groups/[groupId]/cycles/[cycleId]/page.tsx"),/const progress=locked&&\(view==="overview"\|\|\(view==="settle"&&!selected\.settlementCompletedAt\)\)/);
 });
