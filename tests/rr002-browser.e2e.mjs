@@ -1215,6 +1215,7 @@ async function scenario(engine,project,options,actors){
     // created period to appear in the management list before navigating away;
     // otherwise WebKit can interrupt a page.goto with the late refresh.
     await owner.page.getByText(expectedLabel,{exact:true}).waitFor();
+    await owner.page.locator('section[aria-labelledby="cycle-lifecycle-title"][aria-busy="false"]').waitFor();
     await owner.page.goto(ORIGIN+"/groups/"+historicalGroup+"/cycles");
     await owner.page.getByText(expectedLabel,{exact:true}).waitFor();
     await owner.page.goto(ORIGIN+"/groups/"+historicalGroup+
