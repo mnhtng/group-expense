@@ -12,7 +12,7 @@ Baseline automated evidence: signed HTTP integration 47614704038, Browser E2E 47
 | ZERO-010 | HTTP 2137, stale fingerprint on pending reservation; SE 550–565, reverse direction overlap guard | partial: ordinary pending cash before auto-zero |
 | ZERO-011 | HTTP 3917–3925, active dispute prevents cash writes | partial: equal-pair auto-zero with open dispute |
 | ZERO-013 | SE 162–169, group opt-out | partial: bilateral flag alone while engine remains active |
-| ZERO-014 | New SE matrix OPEN and REVIEW signed POST both 409; no snapshot/application/completion | added |
+| ZERO-014 | New SE matrix OPEN and REVIEW signed POST both 404 (no sealed snapshot); no snapshot/application/completion | added |
 | ZERO-016 | Legacy zero intent handling not independently verified in this review | unverified: legacy pending zero intent migration/visit |
 | ZERO-017 | SE 256–280, A and B call auto-zero; B/third pair receives application, zero decision events | covered |
 | ZERO-018 | SE 256–266, repeated/concurrent POST | partial: simulated lost response and retry |
