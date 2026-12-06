@@ -15,6 +15,7 @@ export function NotificationUnreadProvider({children}:{children:ReactNode}){
   const [rows,setRows]=useState<Notification[]>([]);
   const [nextCursor,setNextCursor]=useState<string|null>(null);
   const [busy,setBusy]=useState(true);
+  const [feedLoaded,setFeedLoaded]=useState(false);
   const [loadingMore,setLoadingMore]=useState(false);
   const [mutating,setMutating]=useState(false);
   const [error,setError]=useState("");
@@ -41,6 +42,7 @@ export function NotificationUnreadProvider({children}:{children:ReactNode}){
       if(controller.signal.aborted||version!==generation.current)return;
       setUnread(data.unreadCount??0);
       if(inInbox||cursor){
+        setFeedLoaded(true);
         setRows(previous=>mergeNotificationFeed(previous,data.notifications,Boolean(cursor)));
         if(cursor){loadedOlder.current=true;setNextCursor(data.nextCursor??null);}
         else if(!loadedOlder.current)setNextCursor(data.nextCursor??null);
@@ -88,7 +90,7 @@ export function NotificationUnreadProvider({children}:{children:ReactNode}){
   },[]);
   const markRead=useCallback((id:string)=>mark(id),[mark]);
   const markAll=useCallback(()=>mark(),[mark]);
-  return <UnreadContext.Provider value={{unread,rows,nextCursor,busy,loadingMore,mutating,error,refresh,loadMore,markRead,markAll}}>{children}</UnreadContext.Provider>;
+  return <UnreadContext.Provider value={{unread,rows,nextCursor,busy:busy||(inInbox&&!feedLoaded&&!error),loadingMore,mutating,error,refresh,loadMore,markRead,markAll}}>{children}</UnreadContext.Provider>;
 }
 export function useNotificationUnread(){
   const value=useContext(UnreadContext);
