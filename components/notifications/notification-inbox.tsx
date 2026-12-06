@@ -19,7 +19,7 @@ export function NotificationInbox(){
     </div>
     {error&&<p role="alert" className="rounded-xl border p-3 text-sm text-destructive">{error}</p>}
     {busy&&<p role="status" className="text-sm text-muted-foreground">Đang tải thông báo...</p>}
-    {!busy&&rows.length===0&&<p className="rounded-2xl border border-dashed p-5 text-sm text-muted-foreground">
+    {!busy&&!error&&rows.length===0&&<p className="rounded-2xl border border-dashed p-5 text-sm text-muted-foreground">
       Chưa có thông báo.
     </p>}
     <div className="space-y-3">
