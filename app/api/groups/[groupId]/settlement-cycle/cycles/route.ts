@@ -10,7 +10,7 @@ type Context={params:Promise<{groupId:string}>};
 export const GET=withAuthenticatedApi<Context>(async(_request,{params},user)=>{
   try{
     const {groupId}=await params;
-    return NextResponse.json(await listSettlementCycles(groupId,user.id));
+    return NextResponse.json(await listSettlementCycles(groupId,user.id),{headers:{"Cache-Control":"private, no-store"}});
   }catch(cause){return settlementError(cause);}
 });
 export const POST=withAuthenticatedApi<Context>(async(request,{params},user)=>{
