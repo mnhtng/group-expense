@@ -50,6 +50,7 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
     guessStart(Math.max(0,manualWindows.length-1)),1));
   const keyRef=useRef<string|null>(null);
   const [busy,setBusy]=useState(false);
+  const [needsSync,setNeedsSync]=useState(false);
   const [editing,setEditing]=useState<{id:string;start:string;end:string}|null>(null);
   const [confirmCancel,setConfirmCancel]=useState<string|null>(null);
   const [error,setError]=useState("");
@@ -72,13 +73,14 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
     const data=await result.json();
     if(!Array.isArray(data.cycles))throw Error("Không nhận được danh sách kỳ hợp lệ.");
     setListOverride({base:baseRevision,cycles:data.cycles});
+    setNeedsSync(false);
     startTransition(()=>router.refresh());
   }
   function editStart(value:string) {setStart(value);keyRef.current=null;}
   // Date input is inclusive for people; API and DB remain half-open [start,end).
   function editEnd(value:string) {setEnd(value?addCalendarDays(value,1):"");keyRef.current=null;}
   async function call(url:string,body:Record<string,unknown>){
-    if(busy||refreshing||mutation.current)return;
+    if(busy||refreshing||needsSync||mutation.current)return;
     mutation.current=true;
     setBusy(true);setError("");setMessage("");
     try{
@@ -100,6 +102,7 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
         keyRef.current=null;
         setMessage("Đã cập nhật trạng thái kỳ. Không có nghiệp vụ tiền nào được thực hiện.");
       }
+      setNeedsSync(true);
       await synchronizeList();
     }catch(cause){
       setError(cause instanceof Error?cause.message:"Không thể kết nối máy chủ.");
@@ -114,7 +117,7 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
   };
 
   async function changeDraft(cycle:CycleRecord,action:"edit"|"cancel"){
-    if(busy||refreshing||mutation.current||cycle.state==="locked"||!schedule.canManage)return;
+    if(busy||refreshing||needsSync||mutation.current||cycle.state==="locked"||!schedule.canManage)return;
     if(action==="edit"&&(cycle.source!=="manual"||!editing||editing.id!==cycle.id))return;
     mutation.current=true;
     setBusy(true);setError("");setMessage("");
@@ -147,6 +150,7 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
         :cycle.source==="scheduled"
           ?"Đã hủy kỳ theo lịch. Kỳ này sẽ không tự sinh lại; hãy tạo các kỳ thủ công cần thiết."
           :"Đã hủy kỳ chưa chốt; lịch sử vẫn được lưu để kiểm toán.");
+      setNeedsSync(true);
       await synchronizeList();
     }catch(cause){
       setError(cause instanceof Error?cause.message:"Lỗi kết nối.");
@@ -197,13 +201,13 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
               Khoảng ngày không được chồng lấn các kỳ đang hoạt động. Tạo kỳ không phát sinh khoản chi,
               bù nợ hoặc thanh toán.
             </p>
-            <button type="button" disabled={busy||refreshing||!validManualRange}
+            <button type="button" disabled={busy||refreshing||needsSync||!validManualRange}
               onClick={createManual}
               className="min-h-11 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">
               {busy?"Đang xử lý...":"Tạo kỳ thủ công"}
             </button>
           </div>}
-          {!manualActive&&<button type="button" disabled={busy||refreshing}
+          {!manualActive&&<button type="button" disabled={busy||refreshing||needsSync}
             onClick={()=>void call(root+"/refresh",{})}
             className="min-h-11 rounded-xl border px-4 py-3 text-sm font-medium disabled:opacity-50">
             {busy?"Đang kiểm tra...":"Kiểm tra các kỳ đến hạn"}
@@ -231,10 +235,10 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
         {cycle.state!=="locked"&&schedule.canManage&&
           <div className="space-y-3 rounded-xl border p-3">
             <div className="flex flex-wrap gap-2">
-              {cycle.source==="manual"&&<button type="button" disabled={busy||refreshing}
+              {cycle.source==="manual"&&<button type="button" disabled={busy||refreshing||needsSync}
                 onClick={()=>{setEditing({id:cycle.id,start:cycle.periodStart,end:cycle.periodEnd});setConfirmCancel(null);}}
                 className="min-h-11 rounded-xl border px-3 text-sm font-medium">Sửa kỳ</button>}
-              <button type="button" disabled={busy||refreshing}
+              <button type="button" disabled={busy||refreshing||needsSync}
                 onClick={()=>{setConfirmCancel(cycle.id);setEditing(null);}}
                 className="min-h-11 rounded-xl border border-destructive px-3 text-sm text-destructive">
                 {cycle.source==="manual"?"Xóa kỳ":"Hủy kỳ theo lịch"}
@@ -251,12 +255,12 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
                 onChange={value=>setEditing(old=>old&&old.id===cycle.id?
                   {...old,end:value?addCalendarDays(value,1):""}:old)}/>
               <div className="flex flex-wrap gap-2">
-                <button type="button" disabled={busy||refreshing||!editing.start||!editing.end}
+                <button type="button" disabled={busy||refreshing||needsSync||!editing.start||!editing.end}
                   onClick={()=>void changeDraft(cycle,"edit")}
                   className="min-h-11 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground">
                   Lưu thay đổi
                 </button>
-                <button type="button" disabled={busy||refreshing} onClick={()=>setEditing(null)}
+                <button type="button" disabled={busy||refreshing||needsSync} onClick={()=>setEditing(null)}
                   className="min-h-11 rounded-xl border px-4 text-sm">Đóng</button>
               </div>
             </div>}
@@ -269,19 +273,19 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
                 {" "}Không thể hoàn tác. Lịch sử vẫn được giữ để kiểm toán.
               </p>
               <div className="flex flex-wrap gap-2">
-                <button type="button" disabled={busy||refreshing}
+                <button type="button" disabled={busy||refreshing||needsSync}
                   onClick={()=>void changeDraft(cycle,"cancel")}
                   className="min-h-11 rounded-xl bg-destructive px-4 text-sm font-semibold text-destructive-foreground">
                   Xác nhận xóa kỳ
                 </button>
-                <button type="button" disabled={busy||refreshing} onClick={()=>setConfirmCancel(null)}
+                <button type="button" disabled={busy||refreshing||needsSync} onClick={()=>setConfirmCancel(null)}
                   className="min-h-11 rounded-xl border px-4 text-sm">Giữ kỳ</button>
               </div>
             </div>}
           </div>}
         {cycle.state==="open"&&requestedEnabled&&schedule.canManage&&
           Date.parse(cycle.endAt)<=Date.parse(renderedAt)&&
-          <button type="button" disabled={busy||refreshing}
+          <button type="button" disabled={busy||refreshing||needsSync}
             onClick={()=>void call(`${root}/${cycle.id}/review`,{
               expectedVersion:cycle.version,expectedDraftRevision:cycle.draftRevision,
             })}
