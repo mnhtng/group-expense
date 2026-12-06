@@ -29,10 +29,10 @@ export function PageHeader({title,backHref,backLabel="Quay lại",context,action
 }){
   return <header className="app-header">
     {backHref&&<Link href={backHref} className="app-back"><AppIcon name="back"/>{backLabel}</Link>}
-    <div className="flex items-start justify-between gap-4">
-      <div className="min-w-0">{context&&<p className="app-caption mb-1 truncate">{context}</p>}
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0 flex-1">{context&&<p className="app-caption mb-1 truncate">{context}</p>}
         <h1 className="app-title">{title}</h1></div>
-      {action&&<div className="shrink-0">{action}</div>}
+      {action&&<div className="min-w-0 max-w-full">{action}</div>}
     </div>
   </header>;
 }
@@ -46,7 +46,7 @@ export function NavigationRow({href,title,value,icon,danger=false,documentNaviga
   return <RowLink href={href} className={cn("app-list-row",danger&&"text-destructive")}>
     {icon&&<span className="app-row-icon"><AppIcon name={icon}/></span>}
     <span className="min-w-0 flex-1 font-medium">{title}</span>
-    {value&&<span className="app-caption shrink-0">{value}</span>}
+    {value&&<span className="app-caption min-w-0 max-w-[45%] text-right [overflow-wrap:anywhere]">{value}</span>}
     <AppIcon name="next" className="size-5 text-muted-foreground"/>
   </RowLink>;
 }
