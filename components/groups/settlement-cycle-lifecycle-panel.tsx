@@ -159,7 +159,8 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
   }
 
   return <section className="space-y-4 rounded-3xl border bg-card p-5"
-    aria-labelledby="cycle-lifecycle-title">
+    aria-labelledby="cycle-lifecycle-title" aria-busy={busy||refreshing||needsSync}>
+    {(busy||refreshing)&&<p role="status" className="app-caption">Đang đồng bộ danh sách kỳ…</p>}
     <div className="space-y-1">
       <h2 id="cycle-lifecycle-title" className="text-lg font-semibold">
         Kỳ quyết toán (chế độ chuẩn bị)
