@@ -4,7 +4,7 @@ import type {PoolClient} from "pg";
 import {pool} from "@/lib/db/pool";
 import {notifySettlement} from "@/lib/notifications/service";
 import {isolatedFinancialFixture,readEngineAccess,requireEngineAccess} from "@/lib/settlement-cycles/engine";
-import {SettlementError} from "@/lib/settlements/service";
+import {SettlementError,assertNoPendingPairedCash} from "@/lib/settlements/service";
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SHA=/^[0-9a-f]{64}$/;
@@ -240,6 +240,7 @@ export async function createCycleBatchRepayment(groupId:string,cycleId:string,
     if(preview.fingerprint!==input.expectedFingerprint)throw err(409,
       "Số dư đã thay đổi. Vui lòng xem lại các nghĩa vụ trước khi yêu cầu.");
     if(!allocations.length)throw err(409,"Không còn khoản tiền khả dụng để thanh toán.");
+    await assertNoPendingPairedCash(client,groupId,allocations.map(x=>x.obligationId));
     const settlementId=randomUUID();
     await client.query(
       `INSERT INTO settlements
