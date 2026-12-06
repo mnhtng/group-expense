@@ -1,3 +1,4 @@
+import {revalidatePath} from "next/cache";
 import {NextResponse} from "next/server";
 import {withAuthenticatedApi} from "@/lib/security/api-guards";
 import {settlementBody,settlementError} from "@/lib/settlement-cycles/http";
@@ -23,6 +24,8 @@ export const POST=withAuthenticatedApi<Context>(async(request,{params},user)=>{
       startDate:body.startDate as string,
       endDate:body.endDate as string,
     });
+    revalidatePath(`/groups/${groupId}/manage`);
+    revalidatePath(`/groups/${groupId}/cycles`);
     return NextResponse.json({cycle},{status:201});
   }catch(cause){return settlementError(cause);}
 });
