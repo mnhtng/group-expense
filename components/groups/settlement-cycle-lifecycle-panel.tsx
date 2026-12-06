@@ -1,6 +1,6 @@
 "use client";
 
-import {useRef,useState} from "react";
+import {useRef,useState,useTransition} from "react";
 import {useRouter} from "next/navigation";
 import {DateDMYInput} from "@/components/ui/date-dmy-input";
 import {formatDateDMY,formatDateTimeDMY} from "@/lib/date-format";
@@ -13,11 +13,16 @@ import {SettlementSnapshotPanel} from "@/components/groups/settlement-snapshot-p
 
 /** SC-003 metadata-only controls; not a cash/settlement or completion UI. */
 export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
-  schedule,cycles,renderedAt}:{
+  schedule,cycles:initialCycles,renderedAt}:{
   groupId:string;requestedEnabled:boolean;
   schedule:ScheduleView;cycles:CycleRecord[];renderedAt:string;
 }) {
   const router=useRouter();
+  const [refreshing,startTransition]=useTransition();
+  const mutation=useRef(false);
+  const baseRevision=JSON.stringify(initialCycles);
+  const [listOverride,setListOverride]=useState<{base:string;cycles:CycleRecord[]}|null>(null);
+  const cycles=listOverride?.base===baseRevision?listOverride.cycles:initialCycles;
   const active=schedule.current;
   const today=(()=>{
     try{return currentLocalDate(active?.timeZone??"Asia/Ho_Chi_Minh");}
@@ -61,11 +66,20 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
   const validManualRange=Boolean(matchingWindow&&start&&end&&start<end&&
     (!matchingWindow.endDateExclusive||end<=matchingWindow.endDateExclusive)&&
     start<=today);
+  async function synchronizeList(){
+    const result=await fetch(root,{credentials:"same-origin",cache:"no-store"});
+    if(!result.ok)throw Error("Đã lưu thay đổi nhưng chưa tải được danh sách kỳ. Hãy thử tải lại danh sách.");
+    const data=await result.json();
+    if(!Array.isArray(data.cycles))throw Error("Không nhận được danh sách kỳ hợp lệ.");
+    setListOverride({base:baseRevision,cycles:data.cycles});
+    startTransition(()=>router.refresh());
+  }
   function editStart(value:string) {setStart(value);keyRef.current=null;}
   // Date input is inclusive for people; API and DB remain half-open [start,end).
   function editEnd(value:string) {setEnd(value?addCalendarDays(value,1):"");keyRef.current=null;}
   async function call(url:string,body:Record<string,unknown>){
-    if(busy)return;
+    if(busy||refreshing||mutation.current)return;
+    mutation.current=true;
     setBusy(true);setError("");setMessage("");
     try{
       const response=await fetch(url,{
@@ -86,10 +100,10 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
         keyRef.current=null;
         setMessage("Đã cập nhật trạng thái kỳ. Không có nghiệp vụ tiền nào được thực hiện.");
       }
-      router.refresh();
+      await synchronizeList();
     }catch(cause){
       setError(cause instanceof Error?cause.message:"Không thể kết nối máy chủ.");
-    }finally{setBusy(false);}
+    }finally{mutation.current=false;setBusy(false);}
   }
   const createManual=()=>{
     if(!keyRef.current)keyRef.current=crypto.randomUUID();
@@ -100,8 +114,9 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
   };
 
   async function changeDraft(cycle:CycleRecord,action:"edit"|"cancel"){
-    if(busy||cycle.state==="locked"||!schedule.canManage)return;
+    if(busy||refreshing||mutation.current||cycle.state==="locked"||!schedule.canManage)return;
     if(action==="edit"&&(cycle.source!=="manual"||!editing||editing.id!==cycle.id))return;
+    mutation.current=true;
     setBusy(true);setError("");setMessage("");
     try{
       const body=action==="edit"?{
@@ -132,11 +147,11 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
         :cycle.source==="scheduled"
           ?"Đã hủy kỳ theo lịch. Kỳ này sẽ không tự sinh lại; hãy tạo các kỳ thủ công cần thiết."
           :"Đã hủy kỳ chưa chốt; lịch sử vẫn được lưu để kiểm toán.");
-      router.refresh();
+      await synchronizeList();
     }catch(cause){
       setError(cause instanceof Error?cause.message:"Lỗi kết nối.");
-      router.refresh();
-    }finally{setBusy(false);}
+      startTransition(()=>router.refresh());
+    }finally{mutation.current=false;setBusy(false);}
   }
 
   return <section className="space-y-4 rounded-3xl border bg-card p-5"
@@ -182,13 +197,13 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
               Khoảng ngày không được chồng lấn các kỳ đang hoạt động. Tạo kỳ không phát sinh khoản chi,
               bù nợ hoặc thanh toán.
             </p>
-            <button type="button" disabled={busy||!validManualRange}
+            <button type="button" disabled={busy||refreshing||!validManualRange}
               onClick={createManual}
               className="min-h-11 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">
               {busy?"Đang xử lý...":"Tạo kỳ thủ công"}
             </button>
           </div>}
-          {!manualActive&&<button type="button" disabled={busy}
+          {!manualActive&&<button type="button" disabled={busy||refreshing}
             onClick={()=>void call(root+"/refresh",{})}
             className="min-h-11 rounded-xl border px-4 py-3 text-sm font-medium disabled:opacity-50">
             {busy?"Đang kiểm tra...":"Kiểm tra các kỳ đến hạn"}
@@ -205,7 +220,7 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
           <span className={cycle.settlementCompletedAt
             ?"rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
             :"rounded-full bg-secondary px-2.5 py-1 text-xs font-medium"}>
-            {cycle.settlementCompletedAt?"✓ Hoàn tất":cycle.state==="locked"?"Đã khóa snapshot":cycle.state==="review"?"Chờ kiểm tra":"Đang mở"}
+            {cycle.settlementCompletedAt?"✓ Hoàn tất":cycle.state==="locked"?"Đã chốt số liệu":cycle.state==="review"?"Chờ kiểm tra":"Đang mở"}
           </span>
         </div>
         <p className="text-xs text-muted-foreground">
@@ -216,10 +231,10 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
         {cycle.state!=="locked"&&schedule.canManage&&
           <div className="space-y-3 rounded-xl border p-3">
             <div className="flex flex-wrap gap-2">
-              {cycle.source==="manual"&&<button type="button" disabled={busy}
+              {cycle.source==="manual"&&<button type="button" disabled={busy||refreshing}
                 onClick={()=>{setEditing({id:cycle.id,start:cycle.periodStart,end:cycle.periodEnd});setConfirmCancel(null);}}
                 className="min-h-11 rounded-xl border px-3 text-sm font-medium">Sửa kỳ</button>}
-              <button type="button" disabled={busy}
+              <button type="button" disabled={busy||refreshing}
                 onClick={()=>{setConfirmCancel(cycle.id);setEditing(null);}}
                 className="min-h-11 rounded-xl border border-destructive px-3 text-sm text-destructive">
                 {cycle.source==="manual"?"Xóa kỳ":"Hủy kỳ theo lịch"}
@@ -236,12 +251,12 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
                 onChange={value=>setEditing(old=>old&&old.id===cycle.id?
                   {...old,end:value?addCalendarDays(value,1):""}:old)}/>
               <div className="flex flex-wrap gap-2">
-                <button type="button" disabled={busy||!editing.start||!editing.end}
+                <button type="button" disabled={busy||refreshing||!editing.start||!editing.end}
                   onClick={()=>void changeDraft(cycle,"edit")}
                   className="min-h-11 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground">
                   Lưu thay đổi
                 </button>
-                <button type="button" disabled={busy} onClick={()=>setEditing(null)}
+                <button type="button" disabled={busy||refreshing} onClick={()=>setEditing(null)}
                   className="min-h-11 rounded-xl border px-4 text-sm">Đóng</button>
               </div>
             </div>}
@@ -254,19 +269,19 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
                 {" "}Không thể hoàn tác. Lịch sử vẫn được giữ để kiểm toán.
               </p>
               <div className="flex flex-wrap gap-2">
-                <button type="button" disabled={busy}
+                <button type="button" disabled={busy||refreshing}
                   onClick={()=>void changeDraft(cycle,"cancel")}
                   className="min-h-11 rounded-xl bg-destructive px-4 text-sm font-semibold text-destructive-foreground">
                   Xác nhận xóa kỳ
                 </button>
-                <button type="button" disabled={busy} onClick={()=>setConfirmCancel(null)}
+                <button type="button" disabled={busy||refreshing} onClick={()=>setConfirmCancel(null)}
                   className="min-h-11 rounded-xl border px-4 text-sm">Giữ kỳ</button>
               </div>
             </div>}
           </div>}
         {cycle.state==="open"&&requestedEnabled&&schedule.canManage&&
           Date.parse(cycle.endAt)<=Date.parse(renderedAt)&&
-          <button type="button" disabled={busy}
+          <button type="button" disabled={busy||refreshing}
             onClick={()=>void call(`${root}/${cycle.id}/review`,{
               expectedVersion:cycle.version,expectedDraftRevision:cycle.draftRevision,
             })}
@@ -281,6 +296,7 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
 
       </div>)}
     </div>}
+    {error&&<button type="button" disabled={busy||refreshing} className="min-h-11 rounded-xl border px-3 text-sm" onClick={()=>{if(mutation.current)return;mutation.current=true;setBusy(true);setError("");void synchronizeList().catch(e=>setError(e instanceof Error?e.message:"Không tải được danh sách kỳ.")).finally(()=>{mutation.current=false;setBusy(false);});}}>Tải lại danh sách kỳ</button>}
     {message&&<p role="status" className="text-sm text-muted-foreground">{message}</p>}
     {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
   </section>;
