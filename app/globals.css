@@ -162,32 +162,15 @@
     padding-right: max(4px, env(safe-area-inset-right, 0px));
   }
 
-  /* The tabbar participates in layout; it never overlays the scrollport.
-     Body stays flexible so the optional install banner also fits in the viewport. */
-  body:has(> .app-shell) {
-    height: 100dvh;
-    min-height: 0;
-    overflow: hidden;
+  /* Original fixed tabbar: reserve its full height and safe area. */
+  html:has(.app-shell) {
+    scroll-padding-bottom: calc(72px + max(12px, env(safe-area-inset-bottom, 0px)) + 28px);
   }
   .app-shell {
     --app-tabbar-content-height: 72px;
     --app-tabbar-safe-bottom: max(12px, env(safe-area-inset-bottom, 0px));
-    display: flex;
-    flex: 1 1 0%;
-    flex-direction: column;
-    min-height: 0;
-    overflow: hidden;
-  }
-  .app-content {
-    flex: 1 1 auto;
-    min-height: 0;
-    min-width: 0;
-    overflow-y: auto;
-    overscroll-behavior-y: contain;
-    scroll-padding-block: 16px;
-  }
-  .app-bottom-nav {
-    flex: 0 0 auto;
+    min-height: 100dvh;
+    padding-bottom: calc(var(--app-tabbar-content-height) + var(--app-tabbar-safe-bottom) + 28px);
   }
 
   .app-page {
@@ -242,8 +225,7 @@
 /* Do not hide the bottom navigation when focus changes.
    Focus can move from a consent checkbox to a button BETWEEN pointerdown
    and pointerup. Showing a z-40 nav at that instant intercepts the release
-   event, so the button never receives click (RR-002 root cause). The nav
-   occupies its own row outside the content scrollport. */
+   event, so the button never receives click (RR-002 root cause). The shell reserves sufficient space below content for the stable fixed nav. */
 
 @layer components {
   .app-tabbar-inner {
