@@ -513,9 +513,9 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     }
     // ZERO-014: even with the engine active and equal debts, OPEN and
     // REVIEW may not create financial entries. Check the actual signed API.
-    assert.equal((await req('POST',matrix+'/automatic-zero',undefined,a)).status,409);
+    assert.equal((await req('POST',matrix+'/automatic-zero',undefined,a)).status,404);
     assert.equal((await req('POST',matrix+'/review',{expectedVersion:1},a)).status,200);
-    assert.equal((await req('POST',matrix+'/automatic-zero',undefined,a)).status,409);
+    assert.equal((await req('POST',matrix+'/automatic-zero',undefined,a)).status,404);
     const beforeMatrixLock=await owner.query(`
       SELECT (SELECT count(*)::int FROM group_settlement_bilateral_applications WHERE cycle_id=$1) AS applications,
       (SELECT count(*)::int FROM group_settlement_cycle_completions WHERE cycle_id=$1) AS completions,
