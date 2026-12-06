@@ -29,7 +29,7 @@ export default async function CycleDetailPage({params,searchParams}:{
   if(!group||!selected)notFound();
   const locked=selected.state==="locked",base=`/groups/${groupId}/cycles/${cycleId}`;
   const source=locked&&["overview","sources","check"].includes(view)?await readCycleSources(groupId,selected,user.id,page):null;
-  const progress=locked&&!selected.settlementCompletedAt&&["overview","settle"].includes(view)
+  const progress=locked&&(view==="overview"||(view==="settle"&&!selected.settlementCompletedAt))
     ?await readCycleProgress(groupId,cycleId,user.id).catch(()=>null):null;
   const people=members.filter(x=>x.id!==user.id).map(x=>({id:x.id,name:x.name}));
   const me=members.find(x=>x.id===user.id)?.name??"Bạn";

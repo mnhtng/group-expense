@@ -30,7 +30,7 @@ export function NotificationNav(){
             ${active?"bg-secondary text-foreground":"text-muted-foreground hover:bg-secondary/60 hover:text-foreground"}`}>
           <span className="relative flex items-center justify-center">
             <AppIcon name={link.icon}/>
-            {link.href==="/activity"&&unread>0&&
+            {link.href==="/activity"&&unread!==null&&unread>0&&
               <span aria-label={`${unread} thông báo chưa đọc`}
                 className="absolute -right-3 -top-2 flex min-h-5 min-w-5 items-center justify-center
                   rounded-full bg-primary px-1 text-[12px] font-semibold leading-none text-primary-foreground">

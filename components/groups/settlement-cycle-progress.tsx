@@ -11,6 +11,8 @@ export function SettlementCycleProgress({progress:p,base,userId,enabled,showActi
   const complete=p.completed;
   const personalDone=p.hasSnapshot&&p.personalDone;
   const pendingCount=Math.max(p.pendingRequests,p.pendingCycleRepayments);
+  const hasPendingBilateral=p.proposals>0||p.pendingDetails.some(row=>row.kind==="bilateral");
+  const hasPendingCash=BigInt(p.pendingOneWay)>0n;
   const blockers=[
     !p.hasSnapshot?"Thiếu số liệu đã chốt của kỳ.":null,
     p.blockedObligations>0?p.blockedObligations+" khoản nợ chưa hoàn tất.":null,
@@ -55,7 +57,8 @@ export function SettlementCycleProgress({progress:p,base,userId,enabled,showActi
       <div className="flex flex-wrap justify-between gap-2"><dt>Tiền chênh lệch bù nợ đang chờ</dt><dd className="tabular-nums">{money(p.pendingBilateral)}</dd></div>
       <div className="flex flex-wrap justify-between gap-2"><dt>Nợ gốc giữ chỗ cho thanh toán một chiều</dt><dd className="tabular-nums">{money((BigInt(p.outstanding)-BigInt(p.available)).toString())}</dd></div>
     </dl>}
-    {pendingCount>0&&<p className="app-caption">Đề xuất bù nợ chưa làm giảm hoặc giữ chỗ công nợ gốc. Khi xác nhận, hệ thống kiểm tra lại số dư và ghi nhận bù trừ cùng tiền thực tế trong một giao dịch.</p>}
+    {hasPendingCash&&<p className="app-caption">Thanh toán một chiều đang chờ xác nhận giữ chỗ số tiền yêu cầu nhưng chưa làm giảm công nợ gốc.</p>}
+    {hasPendingBilateral&&<p className="app-caption">Đề xuất bù nợ chưa làm giảm hoặc giữ chỗ công nợ gốc. Khi xác nhận, hệ thống kiểm tra lại số dư và ghi nhận bù trừ cùng tiền thực tế trong một giao dịch.</p>}
     {!complete&&<div className="space-y-2">
       <h3 className="text-sm font-semibold">Vì sao kỳ chưa đóng?</h3>
       {p.ready?<p className="app-caption">Đã đủ điều kiện đóng kỳ nhưng chưa có bản ghi hoàn tất. Cần kiểm tra cơ chế ghi nhận.</p>:
@@ -84,11 +87,11 @@ export function SettlementCycleProgress({progress:p,base,userId,enabled,showActi
             <span className="min-w-0 break-words">{row.debtor} {row.kind==="bilateral"&&row.amount==="0"?"↔":"→"} {row.creditor}</span>
             <strong className="tabular-nums">{money(row.amount)}</strong>
           </div>
-          <p className="app-caption">{row.kind==="bilateral"?row.amount==="0"?"Bù trừ không chuyển tiền · ":"Bù nợ · ":""}{row.waitingForMe?"Đang chờ bạn xác nhận":"Chờ "+row.waitingFor+" xác nhận"}</p>
+          <p className="app-caption">{row.kind==="bilateral"?row.amount==="0"?"Bù trừ không chuyển tiền · ":"Bù nợ · ":"Thanh toán một chiều · "}{row.waitingForMe?"Đang chờ bạn xác nhận":"Chờ "+row.waitingFor+" xác nhận"}</p>
+          <p className="app-caption">{row.kind==="bilateral"?"Yêu cầu bù nợ đang chờ chưa làm giảm công nợ gốc.":"Yêu cầu thanh toán đang chờ xác nhận chưa làm giảm công nợ gốc."}</p>
         </li>)}
       </ul>
       {p.pendingDetails.length<pendingCount&&<p className="mt-2 app-caption">Các yêu cầu khác chỉ hiển thị chi tiết cho người liên quan và người quản lý kỳ.</p>}
-      <p className="mt-2 app-caption">Yêu cầu bù nợ đang chờ chưa làm giảm công nợ gốc.</p>
     </details>}
     {!complete&&showAction&&(!personalDone&&enabled?<ActionLink documentNavigation href={base+"?view=settle"}>Xử lý công nợ của tôi</ActionLink>:<ActionLink documentNavigation secondary href={base+"?view=check"}>Xem tổng kết kỳ</ActionLink>)}
   </section>;

@@ -13,8 +13,8 @@ export function NotificationInbox(){
   }
   return <section className="space-y-4">
     <div className="flex items-center justify-between gap-3">
-      <p className="text-sm text-muted-foreground">{unread} chưa đọc</p>
-      <button type="button" disabled={mutating||unread===0} onClick={markAll}
+      <p className="text-sm text-muted-foreground">{unread===null?"Chưa tải số thông báo":`${unread} chưa đọc`}</p>
+      <button type="button" disabled={mutating||unread===null||unread===0} onClick={markAll}
         className="rounded-xl border px-3 py-2 text-sm disabled:opacity-50">Đọc tất cả</button>
     </div>
     {error&&<p role="alert" className="rounded-xl border p-3 text-sm text-destructive">{error}</p>}

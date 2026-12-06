@@ -447,6 +447,7 @@ async function scenario(engine,project,options,actors){
     await owner.page.getByRole("link",{name:"Tạo kỳ thủ công"}).click();
     const createButton=owner.page.getByRole("button",{name:"Tạo kỳ thủ công"});
     await createButton.waitFor();
+    assert.equal(await owner.page.locator("#manual-cycle-form:visible").getByRole("button",{name:"Tạo kỳ mới"}).getAttribute("aria-expanded"),"true","schedule shortcut expands the form");
     assert.equal(await owner.page.getByText("Khoảng lịch Thủ công",{exact:true}).count(),0,
       "multiple historic schedules must not expose a technical revision picker");
     assert.equal(await createButton.isEnabled(),true,
@@ -491,6 +492,8 @@ async function scenario(engine,project,options,actors){
       [weeklyCycleId,groupId,weeklyRevision,day(-3),day(4)]);
     await owner.page.goto(ORIGIN+"/groups/"+groupId+"/manage?section=periods");
     await owner.page.getByRole("button",{name:"Sửa kỳ"}).first().waitFor();
+    assert.equal(await owner.page.locator("#manual-cycle-form:visible").getByRole("button",{name:"Tạo kỳ mới"}).getAttribute("aria-expanded"),"false");
+    assert.equal(await owner.page.getByRole("textbox",{name:"Bắt đầu kỳ",exact:true}).count(),0,"collapsed create form does not occupy or expose inputs");
     await owner.page.getByRole("button",{name:"Hủy kỳ theo lịch"}).waitFor();
     // The bottom tabbar must occupy a separate layout row, including
     // when a long period list scrolls its final controls into view.
@@ -939,7 +942,24 @@ async function scenario(engine,project,options,actors){
       const noticeTitle="RR002 scoped "+randomUUID();
       await pool.query("SELECT sc009_emit_notice($1,$2,$3,$4,$5,'cycle_locked',$6,'Synthetic notification',$7)",
         [groupId,cycleId,owner.id,other.id,"rr002:"+randomUUID(),noticeTitle,detail]);
-      await offlinePage.goto(ORIGIN+"/activity");
+      const initialNoticeMatcher=url=>new URL(url).pathname==="/api/notifications";
+      let releaseInitial;
+      const initialGate=new Promise(resolve=>{releaseInitial=resolve;});
+      const initialHandler=async route=>{
+        await initialGate;
+        try{await route.continue();}catch(error){
+          // Superseded notification reads are intentionally aborted by the
+          // provider. Playwright may already have disposed that route.
+          if(!/Route is already handled!/.test(String(error)))throw error;
+        }
+      };
+      await offlinePage.route(initialNoticeMatcher,initialHandler);
+      try{
+        await offlinePage.goto(ORIGIN+"/activity");
+        await offlinePage.getByText("Chưa tải số thông báo",{exact:true}).waitFor();
+        assert.equal(await offlinePage.getByText("0 chưa đọc",{exact:true}).count(),0);
+        assert.equal(await offlinePage.getByLabel(/thông báo chưa đọc/).count(),0);
+      }finally{releaseInitial();await offlinePage.unrouteAll({behavior:"wait"});}
       await offlinePage.getByText(noticeTitle,{exact:true}).waitFor();
       const beforeCount=(await must(owner,"GET","/api/notifications?limit=20")).unreadCount;
       assert.ok(beforeCount>0);
@@ -1091,6 +1111,10 @@ async function scenario(engine,project,options,actors){
         [groupId]);
       assert.equal(pending.rows[0].n,1);
       await openPair(other,owner);
+      const pendingDetails=other.page.getByText("Thanh toán chờ xác nhận (1)",{exact:true});
+      await pendingDetails.click();
+      await other.page.getByText("Yêu cầu bù nợ đang chờ chưa làm giảm công nợ gốc.",{exact:true}).waitFor();
+      assert.equal(await other.page.getByText("Yêu cầu thanh toán đang chờ xác nhận chưa làm giảm công nợ gốc.",{exact:true}).count(),0);
       const second=await cashTap(other,'Đã chuyển tiền');
       assert.equal(second.state,'confirmed',
         'second actor attestation applies exact bilateral setoff and real cash atomically');
@@ -1128,6 +1152,19 @@ async function scenario(engine,project,options,actors){
       assert.equal(finished.original,startingMoney.original);
       assert.equal(finished.noncash_docs,1);
       assert.equal(finished.cash_requests,1);
+      await owner.page.goto(ORIGIN+detail);
+      const completedProgress=owner.page.getByRole("region",{name:"Tiến độ quyết toán",exact:true});
+      await completedProgress.waitFor();
+      const totals=await pool.query(`SELECT (SELECT count(*)::int FROM group_settlement_cycle_snapshot_expenses WHERE cycle_id=$1) AS invoices,
+        (SELECT count(*)::int FROM group_settlement_cycle_snapshot_obligations WHERE cycle_id=$1) AS debts`,[cycleId]);
+      const {invoices,debts}=totals.rows[0];
+      await completedProgress.getByText(debts+"/"+debts,{exact:true}).waitFor();
+      await completedProgress.getByText("Hóa đơn hoàn tất: "+invoices+"/"+invoices,{exact:true}).waitFor();
+      await owner.page.goto(ORIGIN+detail+"?view=snapshot");
+      await owner.page.getByRole("button",{name:"Xem số liệu",exact:true}).click();
+      await owner.page.getByText("Còn phải trả (lúc chốt):",{exact:false}).waitFor();
+      await owner.page.getByRole("link",{name:"Xem công nợ hiện tại",exact:true}).click();
+      await owner.page.waitForURL(url=>url.searchParams.get("view")==="check");
       await noHorizontalOverflow(owner.page,project+' activated finance');
     }finally{
       // Disable only this throwaway group's engine through the same owner
@@ -1179,6 +1216,10 @@ async function scenario(engine,project,options,actors){
       window.startDate===day(-24)&&window.endDateExclusive===day(-5)),
       "dates must include earliest invoice and coalesce contiguous manual revisions");
     await owner.page.goto(ORIGIN+"/groups/"+historicalGroup+"/manage?section=periods");
+    const collapsedForm=owner.page.locator('#manual-cycle-form:visible');
+    await collapsedForm.waitFor();
+    assert.equal(await collapsedForm.getByRole("button",{name:"Tạo kỳ mới"}).getAttribute("aria-expanded"),"false","creation is collapsed on ordinary entry");
+    await collapsedForm.getByRole("button",{name:"Tạo kỳ mới"}).click();
     const historicForm=owner.page.getByRole("button",{name:"Tạo kỳ thủ công"});
     await historicForm.waitFor();
     assert.equal(await historicForm.isEnabled(),true,

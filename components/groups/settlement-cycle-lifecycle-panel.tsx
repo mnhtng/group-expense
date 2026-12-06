@@ -1,6 +1,6 @@
 "use client";
 
-import {useRef,useState,useTransition} from "react";
+import {useEffect,useRef,useState,useTransition} from "react";
 import {useRouter} from "next/navigation";
 import {DateDMYInput} from "@/components/ui/date-dmy-input";
 import {formatDateDMY,formatDateTimeDMY} from "@/lib/date-format";
@@ -43,11 +43,25 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
         (!window.endDateExclusive||c.periodEnd<=window.endDateExclusive))
       .map(c=>c.periodEnd).sort().at(-1);
     const earliest=lastEnd??window.startDate;
-    return !window.endDateExclusive&&today>earliest?today:earliest;
+    const candidate=!window.endDateExclusive&&today>earliest?today:earliest;
+    return candidate<=today&&(!window.endDateExclusive||candidate<window.endDateExclusive)?candidate:"";
   };
   const [start,setStart]=useState(()=>guessStart(Math.max(0,manualWindows.length-1)));
-  const [end,setEnd]=useState(()=>addCalendarDays(
-    guessStart(Math.max(0,manualWindows.length-1)),1));
+  const [end,setEnd]=useState(()=>start?addCalendarDays(start,1):"");
+  const formRef=useRef<HTMLDivElement>(null);
+  const [formOpen,setFormOpen]=useState(false);
+  const [formRevision,setFormRevision]=useState(0);
+  useEffect(()=>{
+    const reveal=()=>{
+      if(window.location.hash==="#manual-cycle-form"&&formRef.current){
+        setFormOpen(true);
+        formRef.current.scrollIntoView({block:"start"});
+      }
+    };
+    const frame=requestAnimationFrame(reveal);
+    window.addEventListener("hashchange",reveal);
+    return ()=>{cancelAnimationFrame(frame);window.removeEventListener("hashchange",reveal);};
+  },[]);
   const keyRef=useRef<string|null>(null);
   const [busy,setBusy]=useState(false);
   const [needsSync,setNeedsSync]=useState(false);
@@ -66,7 +80,7 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
     (!window.endDateExclusive||start<window.endDateExclusive));
   const validManualRange=Boolean(matchingWindow&&start&&end&&start<end&&
     (!matchingWindow.endDateExclusive||end<=matchingWindow.endDateExclusive)&&
-    start<=today);
+    start<=today&&!cycles.some(c=>start<c.periodEnd&&end>c.periodStart));
   async function synchronizeList(){
     const result=await fetch(root,{credentials:"same-origin",cache:"no-store"});
     if(!result.ok)throw Error("Đã lưu thay đổi nhưng chưa tải được danh sách kỳ. Hãy thử tải lại danh sách.");
@@ -100,6 +114,7 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
         setMessage(`Đã tạo ${result.created} kỳ và chuyển ${result.reviewed} kỳ sang chờ kiểm tra. Không tính hoặc chuyển tiền.`);
       } else {
         keyRef.current=null;
+        if(url===root){setFormOpen(false);setStart("");setEnd("");setFormRevision(v=>v+1);}
         setMessage("Đã cập nhật trạng thái kỳ. Không có nghiệp vụ tiền nào được thực hiện.");
       }
       setNeedsSync(true);
@@ -144,6 +159,8 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
         setStart(cycle.periodStart);
         setEnd(addCalendarDays(cycle.periodStart,1));
         keyRef.current=null;
+        setFormRevision(v=>v+1);
+        setFormOpen(true);
       }
       setMessage(action==="edit"
         ?"Đã cập nhật kỳ chưa chốt. Hãy kiểm tra lại số liệu trước khi chốt."
@@ -180,8 +197,9 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
             Chưa có lịch đã tới ngày bắt đầu. Không thể tạo kỳ trước thời điểm hiệu lực.
           </p>
         : <div className="space-y-4">
-          {canCreateManual&&<div id="manual-cycle-form" className="scroll-mt-20 space-y-3 rounded-2xl border p-3">
-            <p className="text-sm font-medium">Tạo kỳ thủ công</p>
+          {canCreateManual&&<div ref={formRef} id="manual-cycle-form" className="scroll-mt-20 rounded-2xl border p-3">
+            <button type="button" aria-expanded={formOpen} aria-controls="manual-cycle-fields" disabled={busy||refreshing} onClick={()=>setFormOpen(v=>!v)} className="flex min-h-11 w-full items-center justify-between gap-2 text-left text-sm font-semibold">Tạo kỳ mới <span aria-hidden="true">{formOpen?"−":"+"}</span></button>
+            <div key={formRevision} id="manual-cycle-fields" hidden={!formOpen} className="space-y-3 pt-2">
             {!manualActive&&<p className="text-xs text-muted-foreground">
               Có thể tạo kỳ trong khoảng lịch Thủ công cũ hoặc trong một kỳ
               định kỳ chưa chốt đã được chủ nhóm hủy. Để chia nhỏ kỳ định kỳ,
@@ -190,6 +208,7 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
               không thể thay thế; các kỳ định kỳ khác không thay đổi.
             </p>}
 
+            {!start&&!end&&<p className="app-caption">Chọn khoảng ngày chưa có kỳ, bắt đầu không muộn hơn hôm nay.</p>}
             <DateDMYInput value={start} onChange={editStart} label="Bắt đầu kỳ"/>
             <DateDMYInput value={end?addCalendarDays(end,-1):""}
               onChange={editEnd} label="Ngày cuối cùng của kỳ"/>
@@ -207,6 +226,7 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
               className="min-h-11 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">
               {busy?"Đang xử lý...":"Tạo kỳ thủ công"}
             </button>
+            </div>
           </div>}
           {!manualActive&&<button type="button" disabled={busy||refreshing||needsSync}
             onClick={()=>void call(root+"/refresh",{})}
@@ -231,7 +251,8 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
         <p className="text-xs text-muted-foreground">
           {cycle.source==="manual"?"Kỳ thủ công":"Kỳ theo lịch"}
           {" · "}{cycle.timeZone}
-          {cycle.reviewedAt?` · Chuyển trạng thái ${formatDateTimeDMY(cycle.reviewedAt)}`:""}
+          {cycle.reviewedAt?` · Chờ kiểm tra từ ${formatDateTimeDMY(cycle.reviewedAt)}`:""}
+          {cycle.settlementCompletedAt?` · Hoàn tất lúc ${formatDateTimeDMY(cycle.settlementCompletedAt)}`:""}
         </p>
         {cycle.state!=="locked"&&schedule.canManage&&
           <div className="space-y-3 rounded-xl border p-3">

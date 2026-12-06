@@ -28,7 +28,7 @@ test("creation selects an eligible past MANUAL revision, rejects recurring inter
 test("weekly UI exposes only allowed historic manual dates and keeps recurring refresh",()=>{
   assert.match(scheduleUi,/initial\.canManage&&historicManual/);
   assert.match(scheduleUi,/Tạo kỳ thủ công từ lịch cũ/);
-  assert.match(cycleUi,/canCreateManual&&<div id="manual-cycle-form"/);
+  assert.match(cycleUi,/canCreateManual&&<div ref=\{formRef\} id="manual-cycle-form"/);
   assert.match(cycleUi,/manualWindows\.find\(window=>start>=window\.startDate/);
   assert.match(cycleUi,/start<window\.endDateExclusive/);
   assert.match(cycleUi,/validManualRange=Boolean\(matchingWindow/);
