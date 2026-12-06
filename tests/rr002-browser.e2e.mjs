@@ -294,8 +294,8 @@ async function scenario(engine,project,options,actors){
     await owner.page.locator('form[data-ready="true"]').waitFor();
     await owner.page.getByRole("button",{name:"Hủy",exact:true}).waitFor();
     await owner.page.getByLabel("Tên khoản chi",{exact:true}).fill("RR002 chia tiền lẻ");
-    owner.page.once("dialog",dialog=>dialog.dismiss());
     await owner.page.getByRole("button",{name:"Hủy",exact:true}).click();
+    await owner.page.getByRole("group",{name:"Bỏ khoản chi chưa lưu?"}).getByRole("button",{name:"Hủy",exact:true}).click();
     assert.equal(await owner.page.getByLabel("Tên khoản chi",{exact:true}).inputValue(),"RR002 chia tiền lẻ");
     await owner.page.getByRole("button",{name:"Thêm ghi chú",exact:true}).click();
     await owner.page.getByLabel("Ghi chú",{exact:true}).fill("Giữ nội dung khi đổi bước");
@@ -356,8 +356,8 @@ async function scenario(engine,project,options,actors){
     assert.match(await owner.page.getByText("Tổng khoản chi",{exact:true}).locator("..").innerText(),/0\s*₫/);
 
     // Explicit cancel discards a never-submitted form, not a committed invoice.
-    owner.page.once("dialog",dialog=>dialog.accept());
     await owner.page.getByRole("button",{name:"Hủy",exact:true}).click();
+    await owner.page.getByRole("button",{name:"Bỏ khoản chi",exact:true}).click();
     await owner.page.waitForURL("**/groups/"+uiGroupId);
     await owner.page.getByRole("link",{name:"Tất cả",exact:true}).click();
     await owner.page.waitForURL("**?invoices=all");
