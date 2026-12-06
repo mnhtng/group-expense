@@ -276,18 +276,18 @@ function BilateralPairList({groupId,cycleId,me,counterparts,people,enabled,serve
   return <div className="space-y-3">
     {feedback&&<p role="status" className="rounded-xl bg-secondary p-3 text-sm">{feedback}</p>}
     <label htmlFor="cycle-pair-member" className="block text-sm font-medium">Chọn người</label>
-    <select id="cycle-pair-member" value={quickOther} disabled={locked}
+    <select id="cycle-pair-member" value={quickOther} disabled={mutating||refreshing}
       onChange={e=>{setQuickOther(e.target.value);setSelected(e.target.value||null);}}
       style={{height:"48px",minHeight:"48px"}}
       className="h-12 min-h-12 w-full rounded-xl border bg-background px-3 text-base">
       <option value="">Tất cả</option>
       {counterparts.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}
     </select>
-    {(busy||refreshing)&&<p role="status" className="text-sm text-muted-foreground">Đang tải công nợ…</p>}
+    {(busy||refreshing||loadedKey!==readKey)&&<p role="status" className="text-sm text-muted-foreground">Đang tải công nợ… Bạn có thể chọn người; thao tác thanh toán sẽ mở khi dữ liệu đã đồng bộ.</p>}
     {!busy&&failed>0&&<p role="alert" className="text-sm">
       Không tải được {failed} cặp. <button type="button" className="underline" onClick={()=>refresh()}>Thử lại</button>
     </p>}
-    {!busy&&visible.length===0&&failed===0&&<p className="rounded-xl bg-secondary p-3 text-sm">
+    {!locked&&visible.length===0&&failed===0&&<p className="rounded-xl bg-secondary p-3 text-sm">
       {quickOther?"Không có công nợ với người này.":"Không còn cặp công nợ trong kỳ."}
     </p>}
     {visible.map(({member,preview})=>{
