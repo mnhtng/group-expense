@@ -269,7 +269,7 @@ export type CyclePendingDetail={id:string;kind:"cash"|"bilateral";debtor:string;
   waitingFor:string;waitingForMe:boolean;amount:string};
 export type CycleProgress={ready:boolean;hasSnapshot:boolean;completed:boolean;
   totalObligations:number;blockedObligations:number;missingBalances:number;
-  outstanding:string;pendingAmount:string;available:string;
+  outstanding:string;pendingAmount:string;pendingOneWay:string;pendingBilateral:string;available:string;
   totalInvoices:number;completedInvoices:number;disputes:number;proposals:number;
   pendingRequests:number;pendingCycleRepayments:number;personalDone:boolean;
   pairs:CycleProgressPair[];pendingDetails:CyclePendingDetail[];managedPairs:ManagedCyclePair[]};
@@ -335,6 +335,8 @@ SELECT
   (SELECT count(*)::int FROM balances WHERE obligation_id IS NULL) AS "missingBalances",
   (SELECT coalesce(sum(outstanding_minor),0)::text FROM balances) AS outstanding,
   (SELECT coalesce(sum(amount::numeric),0)::text FROM pending) AS "pendingAmount",
+  (SELECT coalesce(sum(amount::numeric),0)::text FROM pending WHERE kind='cash') AS "pendingOneWay",
+  (SELECT coalesce(sum(amount::numeric),0)::text FROM pending WHERE kind='bilateral') AS "pendingBilateral",
   (SELECT coalesce(sum(available_minor),0)::text FROM balances) AS available,
   (SELECT count(*)::int FROM invoices) AS "totalInvoices",
   (SELECT count(*)::int FROM invoices WHERE completed_at IS NOT NULL AND deleted_at IS NULL) AS "completedInvoices",
