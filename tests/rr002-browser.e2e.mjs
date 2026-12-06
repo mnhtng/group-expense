@@ -495,23 +495,29 @@ async function scenario(engine,project,options,actors){
     assert.equal(await owner.page.locator("#manual-cycle-form:visible").getByRole("button",{name:"Tạo kỳ mới"}).getAttribute("aria-expanded"),"false");
     assert.equal(await owner.page.getByRole("textbox",{name:"Bắt đầu kỳ",exact:true}).count(),0,"collapsed create form does not occupy or expose inputs");
     await owner.page.getByRole("button",{name:"Hủy kỳ theo lịch"}).waitFor();
-    // The bottom tabbar must occupy a separate layout row, including
-    // when a long period list scrolls its final controls into view.
+    // Preserve the original fixed navbar and document scrolling. Verify
+    // actual hit testing after normal scrolling, not just CSS visibility.
+    const nav=owner.page.locator(".app-bottom-nav:visible");
+    await nav.waitFor();
+    const fixedBar=await nav.boundingBox();
+    assert.equal(await nav.evaluate(el=>getComputedStyle(el).position),"fixed");
+    assert.equal(await owner.page.locator("#app-content").count(),0,"document is the scrollport");
     for(const button of [owner.page.getByRole("button",{name:"Sửa kỳ"}).first(),
       owner.page.getByRole("button",{name:"Hủy kỳ theo lịch"})]){
-      await button.scrollIntoViewIfNeeded();
+      await button.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
       const geometry=await button.evaluate(el=>{
         const nav=document.querySelector(".app-bottom-nav");
-        const content=document.getElementById("app-content");
         const rect=el.getBoundingClientRect();
         const bar=nav.getBoundingClientRect();
         const hit=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
-        return {bottom:rect.bottom,navTop:bar.top,clickable:el.contains(hit),overflow:getComputedStyle(content).overflowY};
+        return {bottom:rect.bottom,navTop:bar.top,clickable:el.contains(hit),position:getComputedStyle(nav).position};
       });
-      assert.equal(geometry.overflow,"auto");
+      assert.equal(geometry.position,"fixed");
       assert.ok(geometry.bottom<=geometry.navTop+1&&geometry.clickable,
-        "Period controls must not be covered by navigation: "+JSON.stringify(geometry));
+        "Period controls must remain reachable above fixed navigation: "+JSON.stringify(geometry));
     }
+    const afterScroll=await nav.boundingBox();
+    assert.ok(Math.abs(fixedBar.y-afterScroll.y)<=1,"navbar must not move while document scrolls");
     await noHorizontalOverflow(owner.page,project+" period controls");
     const deletedWeekly=await must(owner,"DELETE",cyclesApi+"/"+weeklyCycleId,{
       expectedVersion:1,expectedDraftRevision:0,
