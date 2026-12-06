@@ -21,7 +21,7 @@ export default async function GroupPage({params,searchParams}:{
     <PageHeader title={group.name} backHref="/groups" backLabel="Nhóm" action={
       <Link href={`${base}/manage`} aria-label="Quản lý nhóm" className="flex size-12 items-center justify-center rounded-full bg-card"><AppIcon name="more"/></Link>}/>
     <SegmentedNav label="Trong nhóm" items={[{href:base,label:"Chi tiêu",active:true},{href:base+"/debts",label:"Công nợ",active:false},{href:base+"/cycles",label:"Quyết toán",active:false}]}/>
-    <div className="flex items-center justify-between gap-3"><h2 className="text-xl font-semibold">Khoản chi</h2>
+    <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-semibold">Khoản chi</h2>
       <ActionLink href={base+"/expenses/new"}><AppIcon name="add"/>Thêm khoản</ActionLink></div>
     <SegmentedNav label="Lọc khoản chi" items={[
       {href:base+"?invoices=all",label:"Tất cả",active:filter==="all"},
@@ -39,7 +39,7 @@ export default async function GroupPage({params,searchParams}:{
             <p className="app-caption">{invoice.payerName} · {formatDateDMY(invoice.occurredOn)}</p>
             <span className={`text-sm ${paid||invoice.completedAt?"text-money-in":"text-muted-foreground"}`}>{status}</span>
           </div>
-          <strong className="max-w-[48%] break-words text-right text-lg tabular-nums">{vnd(invoice.totalMinor)}</strong>
+          <strong className="min-w-0 max-w-[48%] [overflow-wrap:anywhere] text-right text-lg tabular-nums">{vnd(invoice.totalMinor)}</strong>
         </Link>;
       })}</GroupedList>}
     {expenses.length===100&&<p className="app-caption">100 khoản gần nhất</p>}

@@ -238,11 +238,20 @@ async function assertTapTarget(locator,name){
     name+" must have >=44 CSS px height; got "+(rect?.height??"missing"));
 }
 async function noHorizontalOverflow(page,name){
-  const dims=await page.evaluate(()=>({
-    scroll:document.documentElement.scrollWidth,
-    client:document.documentElement.clientWidth,
-  }));
-  assert.ok(dims.scroll<=dims.client+2,
+  const dims=await page.evaluate(()=>{
+    const root=document.documentElement, body=document.body;
+    const y=window.scrollY;
+    window.scrollTo(99999,y);
+    const scrollX=window.scrollX;
+    window.scrollTo(0,y);
+    const client=root.clientWidth;
+    const outside=[...document.querySelectorAll(".app-page, .app-header, .app-panel, .app-list, .app-list-row, .app-segments, .app-segment, .app-action, .app-page input:not([type=hidden]), .app-page select, .app-page textarea")]
+      .filter(el=>el.getClientRects().length && getComputedStyle(el).visibility!=="hidden")
+      .map(el=>({tag:el.tagName,label:(el.getAttribute("aria-label")||el.className||"").toString().slice(0,120),left:el.getBoundingClientRect().left,right:el.getBoundingClientRect().right}))
+      .filter(rect=>rect.left< -2||rect.right>client+2);
+    return {scroll:root.scrollWidth,bodyScroll:body.scrollWidth,client,scrollX,outside};
+  });
+  assert.ok(dims.scroll<=dims.client+2&&dims.bodyScroll<=dims.client+2&&Math.abs(dims.scrollX)<=1&&dims.outside.length===0,
     name+" horizontal overflow "+JSON.stringify(dims));
 }
 async function scenario(engine,project,options,actors){
@@ -278,15 +287,18 @@ async function scenario(engine,project,options,actors){
     // Mobile redesign: a real browser creates a group and an expense through
     // separate screens, retains both form steps, then verifies stored money.
     await owner.page.goto(ORIGIN+"/groups");
+    await noHorizontalOverflow(owner.page,project+" groups list");
     await owner.page.getByRole("link",{name:"Tạo nhóm",exact:true}).click();
     await owner.page.waitForURL("**/groups/new");
-    const uiGroupName="RR002 mobile "+randomUUID().slice(0,8);
+    const uiGroupName="RR002 mobile "+randomUUID().slice(0,8)+" "+"W".repeat(90);
     await owner.page.getByLabel("Tên nhóm",{exact:true}).fill(uiGroupName);
     const groupPost=await observeBrowserPost(owner.page,"/api/groups",
       ()=>owner.page.getByRole("button",{name:"Tạo nhóm",exact:true}).click());
     assert.equal(groupPost.status(),201);
     const uiGroupId=(await groupPost.json()).id;
     await owner.page.waitForURL("**/groups/"+uiGroupId);
+    await owner.page.getByRole("heading",{name:uiGroupName,exact:true}).waitFor();
+    await noHorizontalOverflow(owner.page,project+" group home long name");
     for(const member of [other,admin])await pool.query(
       "INSERT INTO group_members(group_id,user_id,role) VALUES($1,$2,'member')",
       [uiGroupId,member.id]);
@@ -341,6 +353,22 @@ async function scenario(engine,project,options,actors){
       await owner.page.setViewportSize({width:320,height:844});
       await noHorizontalOverflow(owner.page,project+" narrow screen");
       await capture(owner.page,project,"mobile-expense");
+      await owner.page.setViewportSize(viewport);
+    }
+
+    // Verify real authenticated routes at mobile widths, including the two
+    // screens reported in production. Do not rely solely on clipped root width.
+    if(project.includes("phone")){
+      const viewport=owner.page.viewportSize();
+      const base="/groups/"+uiGroupId;
+      for(const route of ["/groups",base,base+"?invoices=all",base+"/debts?tab=all",base+"/cycles",base+"/manage",base+"/expenses/"+uiExpenseId,"/debts","/activity","/settings"]){
+        await owner.page.goto(ORIGIN+route);
+        await owner.page.locator(".app-page h1").first().waitFor();
+        for(const width of (route==="/groups"||route===base?[320,375,390,430]:[320,390])){
+          await owner.page.setViewportSize({width,height:844});
+          await noHorizontalOverflow(owner.page,project+" "+route+" "+width+"px");
+        }
+      }
       await owner.page.setViewportSize(viewport);
     }
 

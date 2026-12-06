@@ -134,6 +134,22 @@
     @apply border-border outline-ring/50;
   }
 
+  /* The document is the only vertical page scroller. Clip horizontal
+     overflow without making the body or app shell a nested scroll container.
+     Keep a hidden fallback for engines without overflow: clip. */
+  html {
+    overflow-x: hidden;
+    overscroll-behavior-x: none;
+  }
+  html, body {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+  @supports (overflow: clip) {
+    html, body { overflow-x: clip; }
+  }
+
   body {
     @apply bg-background text-foreground;
     font-size: 1.0625rem;
@@ -169,13 +185,18 @@
   .app-shell {
     --app-tabbar-content-height: 72px;
     --app-tabbar-safe-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
     min-height: 100dvh;
     padding-bottom: calc(var(--app-tabbar-content-height) + var(--app-tabbar-safe-bottom) + 28px);
   }
 
   .app-page {
     width: 100%;
-    max-width: 42rem;
+    max-width: min(100%, 42rem);
+    min-width: 0;
+    overflow-wrap: anywhere;
     margin-inline: auto;
     padding-left: max(20px, env(safe-area-inset-left, 0px));
     padding-right: max(20px, env(safe-area-inset-right, 0px));
@@ -249,11 +270,11 @@
    These are web components inspired by native navigation, not platform APIs. */
 @layer components {
   .auth-page { max-width: 28rem; padding-top: 48px; }
-  .app-header { display: grid; gap: 12px; padding-bottom: 4px; }
+  .app-header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-bottom: 4px; }
   .app-title { font-size: clamp(1.75rem, 7vw, 2.125rem); line-height: 1.18; font-weight: 700; letter-spacing: -.035em; overflow-wrap: anywhere; }
   .app-caption { font-size: .875rem; line-height: 1.45; color: var(--muted-foreground); }
-  .app-back { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; width: fit-content; margin-left: -6px; font-size: 1rem; }
-  .app-action { display: inline-flex; min-height: 52px; align-items: center; justify-content: center; gap: 8px; border-radius: 16px; padding: 12px 20px; background: var(--primary); color: var(--primary-foreground); font-size: 1.0625rem; font-weight: 600; text-align: center; }
+  .app-back { max-width: 100%; display: inline-flex; align-items: center; gap: 4px; min-height: 44px; width: fit-content; margin-left: -6px; font-size: 1rem; }
+  .app-action { min-width: 0; max-width: 100%; overflow-wrap: anywhere; display: inline-flex; min-height: 52px; align-items: center; justify-content: center; gap: 8px; border-radius: 16px; padding: 12px 20px; background: var(--primary); color: var(--primary-foreground); font-size: 1.0625rem; font-weight: 600; text-align: center; }
   .app-action-secondary { background: var(--card); color: var(--foreground); border: 1px solid var(--border); }
   .app-list { overflow: hidden; border: 1px solid var(--border); border-radius: 20px; background: var(--card); }
   .app-list-row { display: flex; align-items: center; gap: 14px; min-height: 72px; padding: 16px; overflow-wrap: anywhere; }
@@ -261,9 +282,15 @@
   .app-list-row:active { background: var(--secondary); }
   .app-row-icon { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 40px; height: 40px; border-radius: 12px; background: var(--secondary); }
   .app-segments { display: flex; gap: 4px; border-radius: 14px; padding: 4px; background: var(--secondary); }
-  .app-segment { display: flex; flex: 1; min-width: 0; min-height: 48px; align-items: center; justify-content: center; padding: 8px; border-radius: 11px; font-size: 1rem; font-weight: 600; text-align: center; color: var(--muted-foreground); }
+  .app-segment { overflow-wrap: anywhere; display: flex; flex: 1; min-width: 0; min-height: 48px; align-items: center; justify-content: center; padding: 8px; border-radius: 11px; font-size: 1rem; font-weight: 600; text-align: center; color: var(--muted-foreground); }
   .app-segment-active { background: var(--card); color: var(--foreground); box-shadow: 0 1px 4px #1b1d220a; }
   .app-empty { display: grid; justify-items: center; gap: 20px; padding: 44px 20px; text-align: center; color: var(--muted-foreground); }
-  .app-panel { border: 1px solid var(--border); border-radius: 20px; padding: 20px; background: var(--card); }
+  .app-panel { min-width: 0; max-width: 100%; border: 1px solid var(--border); border-radius: 20px; padding: 20px; background: var(--card); }
+  /* Intrinsic form control sizes, long tokens and flex/grid min-content
+     widths must reflow instead of widening the document. */
+  .app-page :where(.flex, .grid) > :where(*) { min-width: 0; }
+  .app-page :where(input, select, textarea, fieldset, img, video, canvas, svg) { max-width: 100%; }
+  .app-page :where(input, select, textarea, fieldset) { min-width: 0; }
+  .app-page pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
   .app-money { font-size: clamp(1.75rem, 8vw, 2.5rem); line-height: 1.2; font-weight: 700; letter-spacing: -.035em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 }
