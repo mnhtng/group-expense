@@ -7,11 +7,11 @@ export type Notification={
   id:string;kind:string;title:string;body:string;href:string;
   readAt:string|null;createdAt:string;actorName:string;groupName:string;
 };
-type Feed={unread:number;rows:Notification[];nextCursor:string|null;busy:boolean;loadingMore:boolean;mutating:boolean;error:string;
+type Feed={unread:number|null;rows:Notification[];nextCursor:string|null;busy:boolean;loadingMore:boolean;mutating:boolean;error:string;
   refresh:()=>Promise<void>;loadMore:()=>Promise<void>;markRead:(id:string)=>Promise<boolean>;markAll:()=>Promise<boolean>};
 const UnreadContext=createContext<Feed|null>(null);
 export function NotificationUnreadProvider({children}:{children:ReactNode}){
-  const [unread,setUnread]=useState(0);
+  const [unread,setUnread]=useState<number|null>(null);
   const [rows,setRows]=useState<Notification[]>([]);
   const [nextCursor,setNextCursor]=useState<string|null>(null);
   const [busy,setBusy]=useState(true);
@@ -40,7 +40,8 @@ export function NotificationUnreadProvider({children}:{children:ReactNode}){
       if(!response.ok)throw Error("Không thể tải thông báo.");
       const data=await response.json();
       if(controller.signal.aborted||version!==generation.current)return;
-      setUnread(data.unreadCount??0);
+      if(!Number.isSafeInteger(data.unreadCount)||data.unreadCount<0)throw Error("Không thể xác minh số thông báo chưa đọc.");
+      setUnread(data.unreadCount);
       if(inInbox||cursor){
         setFeedLoaded(true);
         setRows(previous=>mergeNotificationFeed(previous,data.notifications,Boolean(cursor)));
