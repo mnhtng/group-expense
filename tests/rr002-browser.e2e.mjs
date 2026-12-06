@@ -945,13 +945,21 @@ async function scenario(engine,project,options,actors){
       const initialNoticeMatcher=url=>new URL(url).pathname==="/api/notifications";
       let releaseInitial;
       const initialGate=new Promise(resolve=>{releaseInitial=resolve;});
-      await offlinePage.route(initialNoticeMatcher,async route=>{await initialGate;await route.continue();});
+      const initialHandler=async route=>{
+        await initialGate;
+        try{await route.continue();}catch(error){
+          // Superseded notification reads are intentionally aborted by the
+          // provider. Playwright may already have disposed that route.
+          if(!/Route is already handled!/.test(String(error)))throw error;
+        }
+      };
+      await offlinePage.route(initialNoticeMatcher,initialHandler);
       try{
         await offlinePage.goto(ORIGIN+"/activity");
         await offlinePage.getByText("Chưa tải số thông báo",{exact:true}).waitFor();
         assert.equal(await offlinePage.getByText("0 chưa đọc",{exact:true}).count(),0);
         assert.equal(await offlinePage.getByLabel(/thông báo chưa đọc/).count(),0);
-      }finally{releaseInitial();await offlinePage.unroute(initialNoticeMatcher);}
+      }finally{releaseInitial();await offlinePage.unrouteAll({behavior:"wait"});}
       await offlinePage.getByText(noticeTitle,{exact:true}).waitFor();
       const beforeCount=(await must(owner,"GET","/api/notifications?limit=20")).unreadCount;
       assert.ok(beforeCount>0);
