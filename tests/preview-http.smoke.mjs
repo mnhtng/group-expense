@@ -3162,7 +3162,7 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
     assert.equal(sc008List.response.status,200,sc008List.html.slice(0,150));
     assert.match(sc008List.html,/Các kỳ/);
     assert.match(sc008List.html,/Thanh toán theo kỳ chưa hoạt động/);
-    assert.match(sc008List.html,/Đã khóa sổ/);
+    assert.match(sc008List.html,/Đã chốt số liệu/);
     const sc008OriginalCount=(await pool.query(`
       SELECT count(*)::int AS n FROM group_settlement_cycle_snapshot_obligations
       WHERE group_id=$1 AND cycle_id=$2`,[bnGroup,bnCycle])).rows[0].n;
