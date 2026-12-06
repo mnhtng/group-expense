@@ -48,12 +48,13 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
   };
   const [start,setStart]=useState(()=>guessStart(Math.max(0,manualWindows.length-1)));
   const [end,setEnd]=useState(()=>start?addCalendarDays(start,1):"");
-  const formRef=useRef<HTMLDetailsElement>(null);
+  const formRef=useRef<HTMLDivElement>(null);
+  const [formOpen,setFormOpen]=useState(false);
   const [formRevision,setFormRevision]=useState(0);
   useEffect(()=>{
     const reveal=()=>{
       if(window.location.hash==="#manual-cycle-form"&&formRef.current){
-        formRef.current.open=true;
+        setFormOpen(true);
         formRef.current.scrollIntoView({block:"start"});
       }
     };
@@ -113,6 +114,7 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
         setMessage(`Đã tạo ${result.created} kỳ và chuyển ${result.reviewed} kỳ sang chờ kiểm tra. Không tính hoặc chuyển tiền.`);
       } else {
         keyRef.current=null;
+        if(url===root){setFormOpen(false);setStart("");setEnd("");setFormRevision(v=>v+1);}
         setMessage("Đã cập nhật trạng thái kỳ. Không có nghiệp vụ tiền nào được thực hiện.");
       }
       setNeedsSync(true);
@@ -158,7 +160,7 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
         setEnd(addCalendarDays(cycle.periodStart,1));
         keyRef.current=null;
         setFormRevision(v=>v+1);
-        if(formRef.current)formRef.current.open=true;
+        setFormOpen(true);
       }
       setMessage(action==="edit"
         ?"Đã cập nhật kỳ chưa chốt. Hãy kiểm tra lại số liệu trước khi chốt."
@@ -195,9 +197,9 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
             Chưa có lịch đã tới ngày bắt đầu. Không thể tạo kỳ trước thời điểm hiệu lực.
           </p>
         : <div className="space-y-4">
-          {canCreateManual&&<details ref={formRef} id="manual-cycle-form" className="scroll-mt-20 rounded-2xl border p-3">
-            <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold">Tạo kỳ mới</summary>
-            <div key={formRevision} className="space-y-3 pt-2">
+          {canCreateManual&&<div ref={formRef} id="manual-cycle-form" className="scroll-mt-20 rounded-2xl border p-3">
+            <button type="button" aria-expanded={formOpen} aria-controls="manual-cycle-fields" disabled={busy||refreshing} onClick={()=>setFormOpen(v=>!v)} className="flex min-h-11 w-full items-center justify-between gap-2 text-left text-sm font-semibold">Tạo kỳ mới <span aria-hidden="true">{formOpen?"−":"+"}</span></button>
+            <div key={formRevision} id="manual-cycle-fields" hidden={!formOpen} className="space-y-3 pt-2">
             {!manualActive&&<p className="text-xs text-muted-foreground">
               Có thể tạo kỳ trong khoảng lịch Thủ công cũ hoặc trong một kỳ
               định kỳ chưa chốt đã được chủ nhóm hủy. Để chia nhỏ kỳ định kỳ,
@@ -225,7 +227,7 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
               {busy?"Đang xử lý...":"Tạo kỳ thủ công"}
             </button>
             </div>
-          </details>}
+          </div>}
           {!manualActive&&<button type="button" disabled={busy||refreshing||needsSync}
             onClick={()=>void call(root+"/refresh",{})}
             className="min-h-11 rounded-xl border px-4 py-3 text-sm font-medium disabled:opacity-50">
