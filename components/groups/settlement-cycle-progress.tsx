@@ -50,8 +50,12 @@ export function SettlementCycleProgress({progress:p,base,userId,enabled,showActi
         <dd className="text-sm font-semibold tabular-nums break-words">{money(p.available)}</dd>
       </div>
     </dl>
-    {pendingCount>0&&<p className="app-caption">Nợ gốc giữ chỗ thanh toán: {money((BigInt(p.outstanding)-BigInt(p.available)).toString())}</p>}
-    {pendingCount>0&&<p className="app-caption">Tiền chờ xác nhận gồm tiền mặt một chiều và khoản chênh lệch bù nợ. Công nợ khả dụng là số dư gốc chưa giữ chỗ cho thanh toán tiền mặt; không trừ chênh lệch bù nợ chưa xác nhận.</p>}
+    {pendingCount>0&&<dl className="space-y-1 text-sm">
+      <div className="flex flex-wrap justify-between gap-2"><dt>Tiền một chiều đang chờ</dt><dd className="tabular-nums">{money(p.pendingOneWay)}</dd></div>
+      <div className="flex flex-wrap justify-between gap-2"><dt>Tiền chênh lệch bù nợ đang chờ</dt><dd className="tabular-nums">{money(p.pendingBilateral)}</dd></div>
+      <div className="flex flex-wrap justify-between gap-2"><dt>Nợ gốc giữ chỗ cho thanh toán một chiều</dt><dd className="tabular-nums">{money((BigInt(p.outstanding)-BigInt(p.available)).toString())}</dd></div>
+    </dl>}
+    {pendingCount>0&&<p className="app-caption">Đề xuất bù nợ chưa làm giảm hoặc giữ chỗ công nợ gốc. Khi xác nhận, hệ thống kiểm tra lại số dư và ghi nhận bù trừ cùng tiền thực tế trong một giao dịch.</p>}
     {!complete&&<div className="space-y-2">
       <h3 className="text-sm font-semibold">Vì sao kỳ chưa đóng?</h3>
       {p.ready?<p className="app-caption">Đã đủ điều kiện đóng kỳ nhưng chưa có bản ghi hoàn tất. Cần kiểm tra cơ chế ghi nhận.</p>:
