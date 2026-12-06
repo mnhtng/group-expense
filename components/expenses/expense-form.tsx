@@ -118,6 +118,20 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
     queueMicrotask(()=>{if(active&&retryStorage){try{if(sessionStorage.getItem(retryStorage))setUncertain(true);}catch{}}});
     return ()=>{active=false;window.removeEventListener("pageshow",restore);};
   },[retryStorage]);
+  function cancelNewExpense(){
+    if(submitting.current)return;
+    if(readAttempt()){
+      setUncertain(true);
+      setError("Hãy xác minh yêu cầu lưu trước khi hủy khoản chi.");
+      return;
+    }
+    const dirty=Boolean(title.trim()||notes.trim()||occurredOn!==todayVietnamISO()||
+      payerId!==(members[0]?.id??"")||rows.length!==1||
+      rows.some(row=>row.name||row.unitPriceMinor||row.quantity!=="1"||row.mode!=="equal"||
+        row.participants.length!==members.length||members.some(member=>!row.participants.includes(member.id))));
+    if(dirty&&!window.confirm("Hủy khoản chi và bỏ nội dung chưa lưu?"))return;
+    window.location.replace(`/groups/${groupId}`);
+  }
   function changeRow(key: string, update: Partial<Row>) {
     setRows(prev => prev.map(row => row.key === key ? { ...row, ...update } : row));
   }
@@ -338,6 +352,7 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
       {step===1&&<div><p className="text-xs text-muted-foreground">Tổng khoản chi</p>
         <p className="text-lg font-bold tabular-nums">{formatVnd(total)}</p>
         {recurring&&<p className="text-xs text-muted-foreground">Mỗi tháng</p>}</div>}
+      {isNewExpense&&<button type="button" disabled={saving} onClick={cancelNewExpense} className="min-h-11 rounded-xl border px-4 text-sm font-medium">Hủy</button>}
       <button type="submit" disabled={saving || !members.length}
         className="rounded-xl bg-primary px-5 py-3 font-semibold text-primary-foreground disabled:opacity-50">
         {step===0?"Tiếp":saving?"Đang lưu...":recurring
