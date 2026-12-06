@@ -1,6 +1,6 @@
 "use client";
 import {useRef,useState} from "react";
-import {formatDateDMY} from "@/lib/date-format";
+import {formatDateDMY,formatDateTimeDMY} from "@/lib/date-format";
 import type {EligibilityPreview,LockedSnapshot,SnapshotReviewDetails} from "@/lib/settlement-cycles/snapshot";
 
 type Display=EligibilityPreview|LockedSnapshot;
@@ -129,14 +129,15 @@ export function SettlementSnapshotPanel({groupId,cycleId,version,draftRevision=0
       <p className="font-semibold">
         {data.state==="locked"?"Số liệu đã chốt":"Chưa chốt"}
       </p>
+      {data.state==="locked"&&<p className="app-caption">Bản chụp lúc chốt: {formatDateTimeDMY(data.sealedAt)}. Các số tiền dưới đây được giữ nguyên, không phản ánh thanh toán sau khi chốt. <a href={`/groups/${groupId}/cycles/${cycleId}?view=check`} className="underline">Xem công nợ hiện tại</a>.</p>}
       <div className="grid grid-cols-2 gap-2 text-xs">
         <p>Khoản chi: <strong>{data.expenseCount}</strong></p>
         <p>Khoản nợ: <strong>{data.obligationCount}</strong></p>
         <p>Nợ gốc: <strong>{asVnd(data.originalMinor)}</strong></p>
         <p>Đã xác nhận tiền: <strong>{asVnd(data.confirmedCashMinor)}</strong></p>
         <p>Đang chờ xác nhận: <strong>{asVnd(data.pendingCashMinor)}</strong></p>
-        <p>Còn phải trả: <strong>{asVnd(data.outstandingMinor)}</strong></p>
-        <p>Khả dụng: <strong>{asVnd(data.availableMinor)}</strong></p>
+        <p>{data.state==="locked"?"Còn phải trả (lúc chốt)":"Còn phải trả"}: <strong>{asVnd(data.outstandingMinor)}</strong></p>
+        <p>{data.state==="locked"?"Khả dụng (lúc chốt)":"Khả dụng"}: <strong>{asVnd(data.availableMinor)}</strong></p>
       </div>
 
       {data.state==="locked"&&
