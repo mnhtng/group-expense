@@ -14,7 +14,7 @@ export default async function GroupPage({params,searchParams}:{
   if(!await getMemberRole(groupId,user.id))notFound();
   const group=await getGroupDetails(groupId,user.id);if(!group)notFound();
   if(invite)redirect(`/groups/${groupId}/manage?section=invite&invite=${encodeURIComponent(invite)}`);
-  const filter:ExpenseListFilter=invoices==="completed"?"completed":"active";
+  const filter:ExpenseListFilter=invoices==="all"?"all":invoices==="completed"?"completed":"active";
   const [expenses,counts]=await Promise.all([listExpenses(groupId,user.id,filter),countExpenseStatuses(groupId,user.id)]);
   const base=`/groups/${groupId}`;
   return <main className="app-page space-y-6">
@@ -24,6 +24,7 @@ export default async function GroupPage({params,searchParams}:{
     <div className="flex items-center justify-between gap-3"><h2 className="text-xl font-semibold">Khoản chi</h2>
       <ActionLink href={base+"/expenses/new"}><AppIcon name="add"/>Thêm khoản</ActionLink></div>
     <SegmentedNav label="Lọc khoản chi" items={[
+      {href:base+"?invoices=all",label:"Tất cả",active:filter==="all"},
       {href:base,label:`Chưa chốt (${counts.active})`,active:filter==="active"},
       {href:base+"?invoices=completed",label:`Đã chốt (${counts.completed})`,active:filter==="completed"},
     ]}/>
