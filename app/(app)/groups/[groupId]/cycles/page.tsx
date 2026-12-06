@@ -7,7 +7,7 @@ import {listSettlementCycleHistoryPage} from "@/lib/settlement-cycles/lifecycle"
 import {formatDateDMY} from "@/lib/date-format";
 import {addCalendarDays} from "@/lib/settlement-cycles/calendar";
 
-const stateText={open:"Đang mở",review:"Chờ kiểm tra",locked:"Đã khóa sổ"};
+const stateText={open:"Đang mở",review:"Chờ kiểm tra",locked:"Đã chốt số liệu"};
 export default async function GroupCyclesPage({params,searchParams}:{
   params:Promise<{groupId:string}>;
   searchParams:Promise<{page?:string}>;
@@ -37,11 +37,11 @@ export default async function GroupCyclesPage({params,searchParams}:{
     <section aria-labelledby="cycle-list" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="cycle-list" className="text-lg font-semibold">Các kỳ</h2>
-        {setting.canManage&&<Link
+        {setting.canManage&&<div className="flex flex-wrap gap-2"><Link href={`/groups/${groupId}/manage?section=cycle`} className="inline-flex min-h-11 items-center rounded-xl border px-4 text-sm font-medium">Cài đặt quyết toán</Link><Link
           href={`/groups/${groupId}/manage?section=periods`}
           className="inline-flex min-h-11 items-center rounded-xl border px-4 text-sm font-medium">
           Quản lý kỳ
-        </Link>}
+        </Link></div>}
       </div>
       {records.cycles.length===0&&<div className="rounded-3xl border border-dashed p-6 text-sm text-muted-foreground">
         Chưa có kỳ quyết toán. {setting.canManage?"Bạn có thể cấu hình lịch trong Quản lý nhóm.":"Liên hệ chủ nhóm để thiết lập chu kỳ."}

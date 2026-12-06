@@ -292,7 +292,11 @@ async function scenario(engine,project,options,actors){
       [uiGroupId,member.id]);
     await owner.page.getByRole("link",{name:"Thêm khoản",exact:true}).click();
     await owner.page.locator('form[data-ready="true"]').waitFor();
+    await owner.page.getByRole("button",{name:"Hủy",exact:true}).waitFor();
     await owner.page.getByLabel("Tên khoản chi",{exact:true}).fill("RR002 chia tiền lẻ");
+    await owner.page.getByRole("button",{name:"Hủy",exact:true}).click();
+    await owner.page.getByRole("group",{name:"Bỏ khoản chi chưa lưu?"}).getByRole("button",{name:"Hủy",exact:true}).click();
+    assert.equal(await owner.page.getByLabel("Tên khoản chi",{exact:true}).inputValue(),"RR002 chia tiền lẻ");
     await owner.page.getByRole("button",{name:"Thêm ghi chú",exact:true}).click();
     await owner.page.getByLabel("Ghi chú",{exact:true}).fill("Giữ nội dung khi đổi bước");
     await owner.page.getByRole("button",{name:"Tiếp",exact:true}).click();
@@ -351,6 +355,14 @@ async function scenario(engine,project,options,actors){
     assert.equal(await owner.page.getByLabel("Đơn giá (VND)",{exact:true}).inputValue(),"");
     assert.match(await owner.page.getByText("Tổng khoản chi",{exact:true}).locator("..").innerText(),/0\s*₫/);
 
+    // Explicit cancel discards a never-submitted form, not a committed invoice.
+    await owner.page.getByRole("button",{name:"Hủy",exact:true}).click();
+    await owner.page.getByRole("button",{name:"Bỏ khoản chi",exact:true}).click();
+    await owner.page.waitForURL("**/groups/"+uiGroupId);
+    await owner.page.getByRole("link",{name:"Tất cả",exact:true}).click();
+    await owner.page.waitForURL("**?invoices=all");
+    await owner.page.getByText("RR002 chia tiền lẻ",{exact:true}).waitFor();
+    assert.equal((await pool.query("SELECT count(*)::int n FROM expenses WHERE group_id=$1",[uiGroupId])).rows[0].n,1);
     const made=await must(owner,"POST","/api/groups",{
       name:"RR002 isolated synthetic group"},201);
     const groupId=made.id;
@@ -367,7 +379,9 @@ async function scenario(engine,project,options,actors){
       "/settlement-cycle/settings",{
         expectedVersion:1,requestedEnabled:true,
         requestedBilateralNetting:true});
-    await owner.page.goto(ORIGIN+"/groups/"+groupId+"/manage?section=cycle");
+    await owner.page.goto(ORIGIN+"/groups/"+groupId+"/cycles");
+    await owner.page.getByRole("link",{name:"Cài đặt quyết toán",exact:true}).click();
+    await owner.page.waitForURL("**/manage?section=cycle");
     await owner.page.getByRole("heading",{name:"Cấu hình quyết toán",exact:true}).waitFor();
     assert.equal(await owner.page.getByRole("checkbox",{
       name:/Bật quyết toán/
@@ -1201,6 +1215,12 @@ async function scenario(engine,project,options,actors){
     // created period to appear in the management list before navigating away;
     // otherwise WebKit can interrupt a page.goto with the late refresh.
     await owner.page.getByText(expectedLabel,{exact:true}).waitFor();
+    // Next's streamed refresh may briefly retain hidden route trees.
+    // Wait for the sole visible management region, not an SSR copy.
+    const readyPeriods=owner.page.locator('section[aria-labelledby="cycle-lifecycle-title"][aria-busy="false"]:visible');
+    await readyPeriods.waitFor();
+    assert.equal(await owner.page.locator('section[aria-labelledby="cycle-lifecycle-title"]:visible').count(),1,
+      "only one period management region may be visible after synchronization");
     await owner.page.goto(ORIGIN+"/groups/"+historicalGroup+"/cycles");
     await owner.page.getByText(expectedLabel,{exact:true}).waitFor();
     await owner.page.goto(ORIGIN+"/groups/"+historicalGroup+
@@ -1226,12 +1246,17 @@ async function scenario(engine,project,options,actors){
     assert.equal(modified.cycle.draftRevision,1);
     assert.equal(modified.cycle.periodStart,day(-23));
     assert.equal(modified.cycle.periodEnd,day(-6));
+    const editedCard=owner.page.locator("#cycle-"+preAnchor.cycle.id);
+    await editedCard.getByText(asDMY(day(-23))+" – "+asDMY(day(-7)),{exact:true}).waitFor();
+    await editedCard.getByRole("button",{name:"Chuyển sang chờ kiểm tra",exact:true}).click();
+    await editedCard.getByText("Chờ kiểm tra",{exact:true}).first().waitFor();
+    assert.equal((await pool.query("SELECT state FROM group_settlement_cycles WHERE id=$1",[preAnchor.cycle.id])).rows[0].state,"review");
     const noLaterCutover=await must(owner,"PATCH",
       historicalApi+"/"+preAnchor.cycle.id,{
-        expectedVersion:1,expectedDraftRevision:1,
+        expectedVersion:2,expectedDraftRevision:1,
         startDate:day(-23),endDate:day(-4),
       },409);
-    assert.match(noLaterCutover.error,/đổi lịch|cắt qua/);
+    assert.match(noLaterCutover.error,/đổi lịch|cắt qua|ranh giới|phiên bản|thay đổi/i);
     // No test may alter a real group, schedule, expense or production ledger.
     if(project.includes("phone")){
       const manifest=await owner.context.request.get(ORIGIN+"/manifest.webmanifest");

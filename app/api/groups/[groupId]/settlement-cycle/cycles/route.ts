@@ -1,3 +1,4 @@
+import {revalidatePath} from "next/cache";
 import {NextResponse} from "next/server";
 import {withAuthenticatedApi} from "@/lib/security/api-guards";
 import {settlementBody,settlementError} from "@/lib/settlement-cycles/http";
@@ -9,7 +10,7 @@ type Context={params:Promise<{groupId:string}>};
 export const GET=withAuthenticatedApi<Context>(async(_request,{params},user)=>{
   try{
     const {groupId}=await params;
-    return NextResponse.json(await listSettlementCycles(groupId,user.id));
+    return NextResponse.json(await listSettlementCycles(groupId,user.id),{headers:{"Cache-Control":"private, no-store"}});
   }catch(cause){return settlementError(cause);}
 });
 export const POST=withAuthenticatedApi<Context>(async(request,{params},user)=>{
@@ -23,6 +24,8 @@ export const POST=withAuthenticatedApi<Context>(async(request,{params},user)=>{
       startDate:body.startDate as string,
       endDate:body.endDate as string,
     });
+    revalidatePath(`/groups/${groupId}/manage`);
+    revalidatePath(`/groups/${groupId}/cycles`);
     return NextResponse.json({cycle},{status:201});
   }catch(cause){return settlementError(cause);}
 });

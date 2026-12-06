@@ -54,8 +54,8 @@ export function SettlementCycleSettingsPanel({
     </div>
     <div className="rounded-2xl bg-secondary/70 p-3 text-sm">
       <dl className="space-y-2">
-        <div className="flex flex-wrap justify-between gap-2"><dt>Chuẩn bị và chốt kỳ</dt><dd className="font-semibold">{initial.requestedEnabled?"Đã bật":"Đang tắt"}</dd></div>
-        <div className="flex flex-wrap justify-between gap-2"><dt>Cấu hình bù nợ</dt><dd className="font-semibold">{initial.requestedBilateralNetting?"Đã bật":"Đang tắt"}</dd></div>
+        <div className="flex flex-wrap justify-between gap-2"><dt>Chuẩn bị và chốt kỳ</dt><dd className="font-semibold">{initial.requestedEnabled?"Đã cấu hình":"Đang tắt"}</dd></div>
+        <div className="flex flex-wrap justify-between gap-2"><dt>Cấu hình bù nợ</dt><dd className="font-semibold">{initial.requestedBilateralNetting?"Đã cấu hình":"Đang tắt"}</dd></div>
         {showEngineStatus&&<div className="flex flex-wrap justify-between gap-2"><dt>Financial Engine</dt><dd className="font-semibold">{initial.effectiveEnabled?"Thanh toán đang hoạt động":"Thanh toán chưa hoạt động"}</dd></div>}
       </dl>
       {showEngineStatus&&initial.requestedEnabled&&!initial.effectiveEnabled&&<p className="app-caption mt-2">Đã bật cài đặt quyết toán; có thể chuẩn bị và chốt kỳ. Chủ nhóm cần kiểm tra Financial Engine để mở thanh toán.</p>}

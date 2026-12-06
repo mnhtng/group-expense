@@ -65,6 +65,7 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
   const [uncertain,setUncertain]=useState(false);
   const [committedId,setCommittedId]=useState<string|null>(null);
   const [error, setError] = useState("");
+  const [confirmDiscard,setConfirmDiscard]=useState(false);
   const [removeRowKey,setRemoveRowKey] = useState<string|null>(null);
   const isNewExpense=!recurring&&!expense;
   const retryStorage=creatorId?"expense-create-retry:"+creatorId+":"+groupId:null;
@@ -118,6 +119,20 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
     queueMicrotask(()=>{if(active&&retryStorage){try{if(sessionStorage.getItem(retryStorage))setUncertain(true);}catch{}}});
     return ()=>{active=false;window.removeEventListener("pageshow",restore);};
   },[retryStorage]);
+  function cancelNewExpense(){
+    if(submitting.current)return;
+    if(readAttempt()){
+      setUncertain(true);
+      setError("Hãy xác minh yêu cầu lưu trước khi hủy khoản chi.");
+      return;
+    }
+    const dirty=Boolean(title.trim()||notes.trim()||occurredOn!==todayVietnamISO()||
+      payerId!==(members[0]?.id??"")||rows.length!==1||
+      rows.some(row=>row.name||row.unitPriceMinor||row.quantity!=="1"||row.mode!=="equal"||
+        row.participants.length!==members.length||members.some(member=>!row.participants.includes(member.id))));
+    if(dirty){setConfirmDiscard(true);return;}
+    window.location.replace(`/groups/${groupId}`);
+  }
   function changeRow(key: string, update: Partial<Row>) {
     setRows(prev => prev.map(row => row.key === key ? { ...row, ...update } : row));
   }
@@ -127,7 +142,7 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
   }, 0n), [rows]);
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!hydrated||submitting.current||committedId) return;
+    if (!hydrated||submitting.current||committedId||confirmDiscard) return;
     if (!occurredOn) { setError("Ngày chi tiêu không hợp lệ. Nhập theo d/m/yyyy."); return; }
     if (!title.trim()) { setStep(0); setError("Nhập tên khoản chi."); return; }
     if(step===0){setStep(1);(document.getElementById("app-content")??document.scrollingElement)?.scrollTo({top:0});return;}
@@ -334,11 +349,13 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
       <p className="app-caption">Nếu yêu cầu cũ thuộc phiên bản trước, nhập lại đúng nội dung ban đầu rồi lưu để kiểm tra.</p>
     </section>}
     {error && <p role="alert" className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
+    {confirmDiscard&&<InlineConfirmation title="Bỏ khoản chi chưa lưu?" description="Nội dung chưa lưu sẽ bị bỏ." confirmLabel="Bỏ khoản chi" danger busy={saving} onCancel={()=>setConfirmDiscard(false)} onConfirm={()=>{if(submitting.current||readAttempt()){setConfirmDiscard(false);setUncertain(true);return;}window.location.replace(`/groups/${groupId}`);}}/>}
     <div className="expense-save-footer flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-card p-4">
       {step===1&&<div><p className="text-xs text-muted-foreground">Tổng khoản chi</p>
         <p className="text-lg font-bold tabular-nums">{formatVnd(total)}</p>
         {recurring&&<p className="text-xs text-muted-foreground">Mỗi tháng</p>}</div>}
-      <button type="submit" disabled={saving || !members.length}
+      {isNewExpense&&!confirmDiscard&&<button type="button" disabled={saving} onClick={cancelNewExpense} className="min-h-11 rounded-xl border px-4 text-sm font-medium">Hủy</button>}
+      <button type="submit" disabled={saving || confirmDiscard || !members.length}
         className="rounded-xl bg-primary px-5 py-3 font-semibold text-primary-foreground disabled:opacity-50">
         {step===0?"Tiếp":saving?"Đang lưu...":recurring
           ? recurringRule?"Lưu mẫu định kỳ":"Tạo chi phí hằng tháng"
