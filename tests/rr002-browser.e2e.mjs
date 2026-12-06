@@ -1215,7 +1215,12 @@ async function scenario(engine,project,options,actors){
     // created period to appear in the management list before navigating away;
     // otherwise WebKit can interrupt a page.goto with the late refresh.
     await owner.page.getByText(expectedLabel,{exact:true}).waitFor();
-    await owner.page.locator('section[aria-labelledby="cycle-lifecycle-title"][aria-busy="false"]').waitFor();
+    // Next's streamed refresh may briefly retain hidden route trees.
+    // Wait for the sole visible management region, not an SSR copy.
+    const readyPeriods=owner.page.locator('section[aria-labelledby="cycle-lifecycle-title"][aria-busy="false"]:visible');
+    await readyPeriods.waitFor();
+    assert.equal(await owner.page.locator('section[aria-labelledby="cycle-lifecycle-title"]:visible').count(),1,
+      "only one period management region may be visible after synchronization");
     await owner.page.goto(ORIGIN+"/groups/"+historicalGroup+"/cycles");
     await owner.page.getByText(expectedLabel,{exact:true}).waitFor();
     await owner.page.goto(ORIGIN+"/groups/"+historicalGroup+
