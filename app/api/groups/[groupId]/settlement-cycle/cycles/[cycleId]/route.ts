@@ -1,3 +1,4 @@
+import {revalidatePath} from "next/cache";
 import {NextResponse} from "next/server";
 import {withAuthenticatedApi} from "@/lib/security/api-guards";
 import {settlementBody,settlementError} from "@/lib/settlement-cycles/http";
@@ -19,6 +20,8 @@ export const PATCH=withAuthenticatedApi<Context>(async(request,{params},user)=>{
       expectedDraftRevision:body.expectedDraftRevision as number,
       startDate:body.startDate as string,endDate:body.endDate as string,
     });
+    revalidatePath(`/groups/${groupId}/manage`);
+    revalidatePath(`/groups/${groupId}/cycles`);
     return NextResponse.json({cycle},{headers:{"Cache-Control":"private, no-store"}});
   }catch(cause){return settlementError(cause);}
 });
@@ -33,6 +36,8 @@ export const DELETE=withAuthenticatedApi<Context>(async(request,{params},user)=>
       expectedVersion:body.expectedVersion as number,
       expectedDraftRevision:body.expectedDraftRevision as number,
     });
+    revalidatePath(`/groups/${groupId}/manage`);
+    revalidatePath(`/groups/${groupId}/cycles`);
     return NextResponse.json(result,{headers:{"Cache-Control":"private, no-store"}});
   }catch(cause){return settlementError(cause);}
 });

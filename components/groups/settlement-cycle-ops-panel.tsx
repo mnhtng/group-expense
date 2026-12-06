@@ -128,9 +128,10 @@ export function SettlementCycleOpsPanel({groupId,cycleId,userId,
           ["Nợ ban đầu",report.originalMinor],
           ["Đã xác nhận tiền",report.confirmedCashMinor],
           ["Đã bù nợ",report.confirmedSetoffMinor],
-          ["Đang chờ xác nhận tiền",report.pendingCashMinor],
+          ["Đang chờ xác nhận tiền",report.pendingTransferMinor],
+          ["Nợ gốc giữ chỗ thanh toán",report.pendingCashMinor],
           ["Nợ còn lại",report.outstandingMinor],
-          ["Có thể thanh toán",report.availableMinor],
+          ["Công nợ khả dụng (gốc)",report.availableMinor],
         ].map(([name,value])=><div key={name}
           className="min-w-0 space-y-1 rounded-xl bg-secondary/60 p-3">
           <dt className="text-xs text-muted-foreground">{name}</dt>

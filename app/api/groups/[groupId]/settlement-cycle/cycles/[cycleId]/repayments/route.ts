@@ -1,3 +1,4 @@
+import {revalidatePath} from "next/cache";
 import {NextResponse,after} from "next/server";
 import {getCurrentSession} from "@/lib/auth/session";
 import {drainPushQueue} from "@/lib/notifications/push-worker";
@@ -48,6 +49,7 @@ export async function POST(request:Request,{params}:Context){
       try{await drainPushQueue(saved.id,20);}
       catch{console.error("Batch payment push deferred; retry will handle it.");}
     });
+    revalidatePath(`/groups/${groupId}/cycles/${cycleId}`);
     return NextResponse.json(saved,{
       status:saved.alreadyCreated?200:201,headers:settlementNoStore,
     });

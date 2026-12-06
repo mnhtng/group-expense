@@ -1,5 +1,5 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { pool } from "@/lib/db/pool";
 import { createExpenseObligations, voidExpenseObligations } from "@/lib/debts/ledger";
@@ -175,11 +175,27 @@ export async function createExpenseInTransaction(
   return {id,version:1};
 }
 
-export async function createExpense(groupId: string, actorId: string, data: ExpenseInput) {
+export async function createExpense(groupId: string, actorId: string, data: ExpenseInput, requestKey?:string) {
+  if(requestKey!==undefined&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestKey))
+    throw new ExpenseValidationError("Mã yêu cầu tạo khoản chi không hợp lệ.");
+  const requestHash=requestKey?createHash("sha256").update(JSON.stringify(data)).digest("hex"):undefined;
   return withTransaction(async client => {
     const { members }=await lockGroupMembers(client,groupId,actorId);
+    // Group lock serializes retries with the original create transaction.
+    // The append-only create event is the durable proof, even after edits.
+    if(requestKey){
+      const prior=await client.query<{id:string;version:number;hash:string}>(
+        `SELECT expense_id AS id,version,snapshot->>'createRequestHash' AS hash
+         FROM expense_events WHERE group_id=$1 AND actor_id=$2 AND operation='created'
+           AND snapshot->>'createRequestKey'=$3 LIMIT 1`,[groupId,actorId,requestKey]);
+      if(prior.rows[0]){
+        if(prior.rows[0].hash!==requestHash)throw new ExpenseAccessError(409,"Mã yêu cầu đã được dùng cho nội dung khác.");
+        return {id:prior.rows[0].id,version:prior.rows[0].version};
+      }
+    }
     const prepared=prepareExpense(data,members);
-    return createExpenseInTransaction(client,groupId,actorId,prepared);
+    return createExpenseInTransaction(client,groupId,actorId,prepared,
+      requestKey&&requestHash?{createRequestKey:requestKey,createRequestHash:requestHash}:undefined);
   });
 }
 

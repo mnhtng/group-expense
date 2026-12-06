@@ -368,9 +368,9 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
     });
     assert.equal(crossSite.status,403,"Fetch Metadata cross-site writes are blocked");
 
-    async function expenseRequest(method, url, data, cookieJar = jar) {
+    async function expenseRequest(method, url, data, cookieJar = jar, extraHeaders = {}) {
       const response = await fetch(url, {
-        method, headers: { "content-type": "application/json",
+        method, headers: { "content-type": "application/json", ...extraHeaders,
           ...(method === "GET" ? {} : { origin }),
           ...(cookieJar.size ? { cookie: cookieHeader(cookieJar) } : {}) },
         ...(data === undefined ? {} : { body: JSON.stringify(data) }),
@@ -857,7 +857,9 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
     const firstNotice=ownerInbox.notifications[0].id;
     assert.equal((await expenseRequest("PATCH",`${inboxUrl}/${firstNotice}`,{},otherJar)).response.status,404,
       "notifications are private to their recipient");
-    assert.equal((await expenseRequest("PATCH",`${inboxUrl}/${firstNotice}`,{},jar)).response.status,200);
+    const readNotice=await expenseRequest("PATCH",`${inboxUrl}/${firstNotice}`,{},jar);
+    assert.equal(readNotice.response.status,200);
+    assert.equal(readNotice.body.unreadCount,0);
     assert.equal((await expenseRequest("GET",inboxUrl,undefined,jar)).body.unreadCount,0);
     assert.equal((await expenseRequest("PATCH",`${inboxUrl}/${firstNotice}`,{},jar)).response.status,200,
       "mark read must be idempotent");
@@ -945,7 +947,10 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
     const confirmedInbox=(await expenseRequest("GET",inboxUrl,undefined,otherJar)).body;
     assert.equal(confirmedInbox.notifications[0].kind,"settlement_confirmed");
     assert.equal(confirmedInbox.unreadCount,4); // confirmed plus the previous three
-    assert.equal((await expenseRequest("POST",`${inboxUrl}/read-all`,{},otherJar)).response.status,200);
+    const readAll=await expenseRequest("POST",`${inboxUrl}/read-all`,{},otherJar);
+    assert.equal(readAll.response.status,200);
+    assert.equal(readAll.body.updated,4);
+    assert.equal(readAll.body.unreadCount,0);
     assert.equal((await expenseRequest("GET",inboxUrl,undefined,otherJar)).body.unreadCount,0);
     const pageOne=(await expenseRequest("GET",`${inboxUrl}?limit=1`,undefined,otherJar)).body;
     assert.equal(pageOne.notifications.length,1);
@@ -1016,7 +1021,15 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
     assert.equal(integrity.rows[0].total,2);
     assert.equal(integrity.rows[0].allocated,"45000");
 
-    const createdExpense = await expenseRequest("POST", endpoint, draft);
+    const createKey={"Idempotency-Key":randomUUID()};
+    const [createdExpense,createReplay]=await Promise.all([
+      expenseRequest("POST",endpoint,draft,jar,createKey),
+      expenseRequest("POST",endpoint,draft,jar,createKey),
+    ]);
+    assert.equal(createReplay.response.status,201);
+    assert.equal(createReplay.body.id,createdExpense.body.id,"same signed create request must return same invoice");
+    assert.equal((await expenseRequest("POST",endpoint,{...draft,title:"Different request"},jar,createKey)).response.status,409);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM expense_events WHERE expense_id=$1 AND operation='created'",[createdExpense.body.id])).rows[0].n,1);
     assert.equal(createdExpense.response.status, 201,
       `expense POST returned ${createdExpense.response.status}: ${JSON.stringify(createdExpense.body)}`);
     assert.equal(createdExpense.body.version, 1);
@@ -3148,15 +3161,15 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
     const sc008List=await sc008Page(sc008ListUrl);
     assert.equal(sc008List.response.status,200,sc008List.html.slice(0,150));
     assert.match(sc008List.html,/Các kỳ/);
-    assert.match(sc008List.html,/Quyết toán chưa mở cho nhóm/);
-    assert.match(sc008List.html,/Đã khóa sổ/);
+    assert.match(sc008List.html,/Thanh toán theo kỳ chưa hoạt động/);
+    assert.match(sc008List.html,/Đã chốt số liệu/);
     const sc008OriginalCount=(await pool.query(`
       SELECT count(*)::int AS n FROM group_settlement_cycle_snapshot_obligations
       WHERE group_id=$1 AND cycle_id=$2`,[bnGroup,bnCycle])).rows[0].n;
     assert.ok(sc008OriginalCount>50,
       "SC-008 needs a >50-source fixture to detect a paginated money bug");
     const sc008Overview=await sc008Page(sc008DetailUrl);
-    assert.match(sc008Overview.html,/Quyết toán chưa mở cho nhóm/);
+    assert.match(sc008Overview.html,/Thanh toán theo kỳ chưa hoạt động/);
     const sc008Source=await sc008Page(sc008DetailUrl+"?view=sources");
     assert.equal(sc008Source.response.status,200,sc008Source.html.slice(0,150));
     assert.match(sc008Source.html,/Khoản trong kỳ/);
@@ -4063,18 +4076,26 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
     const ownExit=(await expenseRequest("GET",exitMembership,undefined,otherJar)).body.eligibility;
     assert.equal(ownExit.toPayMinor,"0");
     assert.equal(ownExit.toReceiveMinor,"0");
-    assert.equal(ownExit.uncompletedInvoiceCount,1);
-    assert.equal(ownExit.canLeave,false);
-    assert.equal(ownExit.reason,"creator_confirmation");
-    assert.equal((await expenseRequest("POST",exitMembership,{},otherJar))
-      .response.status,409,"cannot leave when only creator can finalize frozen invoice");
+    assert.equal(ownExit.uncompletedInvoiceCount,0,
+      "valid payer-only invoice must complete automatically when the cycle is sealed");
+    assert.equal(ownExit.canLeave,true);
+    const selfProof=await pool.query(`
+      SELECT e.completed_at,ev.origin,ev.actor_id FROM expenses e
+      JOIN expense_completion_events ev ON ev.expense_id=e.id
+      WHERE e.id=$1`,[selfInvoice.body.id]);
+    assert.equal(selfProof.rows.length,1);
+    assert.ok(selfProof.rows[0].completed_at);
+    assert.equal(selfProof.rows[0].origin,"automatic");
+    assert.equal(selfProof.rows[0].actor_id,null);
+    assert.equal((await pool.query("SELECT count(*)::int n FROM group_settlement_cycle_completions WHERE cycle_id=$1",[exitCycleId])).rows[0].n,1);
     assert.equal((await expenseRequest("POST",
       `${exitInvoices}/${selfInvoice.body.id}/complete`,
       {expectedVersion:1},jar)).response.status,403,
-      "group owner must not finalize B's invoice");
+      "group owner must not manually finalize B's invoice");
     assert.equal((await expenseRequest("POST",
       `${exitInvoices}/${selfInvoice.body.id}/complete`,
-      {expectedVersion:1},otherJar)).response.status,200);
+      {expectedVersion:1},otherJar)).response.status,409,
+      "already automatically completed invoice must not create a duplicate event");
 
     // Recurring template with departed creator must be paused in the SAME
     // membership transaction, never generate invoices for a former member.

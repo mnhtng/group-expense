@@ -38,6 +38,9 @@ export function summarizeBilateralPreview(preview:BilateralPreview){
   // A cash payment is shown only after the other party has confirmed it.
   // An APPLIED noncash setoff is settlement, but NEVER proof of a cash transfer.
   const pairSettled=remainingDue===0n&&pendingCash===0n;
+  const hasCashHistory=cashPaid>0n;
+  const zeroNetOffset=offset>0n&&residual===0n;
+  const oneWay=offset===0n&&((lowRemaining>0n&&highRemaining===0n)||(highRemaining>0n&&lowRemaining===0n));
   const remainingDebtorId=lowRemaining>0n&&highRemaining===0n?a.debtorId:
     highRemaining>0n&&lowRemaining===0n?b.debtorId:null;
   const remainingCreditorId=lowRemaining>0n&&highRemaining===0n?a.creditorId:
@@ -47,7 +50,7 @@ export function summarizeBilateralPreview(preview:BilateralPreview){
     beforeAMinor:beforeA.toString(),beforeBMinor:beforeB.toString(),
     afterAMinor:afterA.toString(),afterBMinor:afterB.toString(),
     pendingMinor:pending.toString(),residualMinor:residual.toString(),
-    debtorId,creditorId,canOffset:offset>0n,
+    debtorId,creditorId,canOffset:offset>0n,zeroNetOffset,oneWay,hasCashHistory,
     // A completed noncash application is proof; no inference from zero balance.
     completedSetoff:preview.completedSetoff??null,
     hasCompletedSetoff:preview.completedSetoff!==null&&preview.completedSetoff!==undefined,
@@ -58,7 +61,7 @@ export function summarizeBilateralPreview(preview:BilateralPreview){
     remainingDebtorId,remainingCreditorId,pairSettled,
     // Keep completed pairs visible even when there is no remaining two-way debt
     // or a later proposal head is absent.
-    show:offset>0n||pending>0n||preview.current!==null||
+    show:offset>0n||remainingDue>0n||pending>0n||hasCashHistory||preview.current!==null||
       preview.completedSetoff!==null&&preview.completedSetoff!==undefined,
   };
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import {useState} from "react";
+import {useState,useTransition} from "react";
 import {useRouter} from "next/navigation";
 import type {OwnerEngineActivationView} from "@/lib/settlement-cycles/owner-activation";
 
@@ -9,6 +9,7 @@ export function SettlementOwnerEnginePanel({groupId,initial,requestedEnabled}:{
   groupId:string;initial:OwnerEngineActivationView;requestedEnabled:boolean;
 }){
   const router=useRouter();
+  const [refreshing,startTransition]=useTransition();
   const [view,setView]=useState(initial);
   const [intent,setIntent]=useState<boolean|null>(null);
   const [busy,setBusy]=useState(false);
@@ -19,7 +20,7 @@ export function SettlementOwnerEnginePanel({groupId,initial,requestedEnabled}:{
   const canEnable=requestedEnabled&&!view.enabled;
   const canDisable=view.enabled;
   async function change(enabled:boolean){
-    if(busy)return;
+    if(busy||refreshing)return;
     setBusy(true);setError("");setInfo("");
     try{
       const response=await fetch(`/api/groups/${groupId}/settlement-cycle/owner-activation`,{
@@ -37,10 +38,10 @@ export function SettlementOwnerEnginePanel({groupId,initial,requestedEnabled}:{
       setView(data as OwnerEngineActivationView);
       setIntent(null);
       setInfo(enabled?"Đã bật thanh toán theo kỳ cho nhóm.":"Đã tắt thanh toán theo kỳ cho nhóm.");
-      router.refresh();
+      startTransition(()=>router.refresh());
     }catch(cause){
       setError(cause instanceof Error?cause.message:"Lỗi kết nối. Vui lòng tải lại trang.");
-      router.refresh();
+      startTransition(()=>router.refresh());
     }finally{setBusy(false);}
   }
 
@@ -58,8 +59,9 @@ export function SettlementOwnerEnginePanel({groupId,initial,requestedEnabled}:{
     <div className="rounded-xl bg-secondary p-3 text-sm">
       <p className="font-medium">
         {active?"Thanh toán đang hoạt động":view.enabled?
-          "Đã bật cho nhóm — hệ thống đang tạm dừng":"Thanh toán theo kỳ đang tắt"}
+          (view.emergencyPaused?"Đã bật cho nhóm — hệ thống đang tạm dừng":"Đã bật cho nhóm — cài đặt quyết toán đang tắt"):"Thanh toán chưa hoạt động"}
       </p>
+      {!active&&requestedEnabled&&!view.emergencyPaused&&<p className="mt-1 text-muted-foreground">Cấu hình quyết toán vẫn được giữ. Bật Financial Engine để thanh toán, bù nợ và tự động đối soát các kỳ đã chốt.</p>}
       {view.emergencyPaused&&<p className="mt-1 text-muted-foreground">
         Hệ thống đang tạm dừng giao dịch tài chính để bảo vệ dữ liệu.
         Chủ nhóm vẫn có thể tắt quyền của nhóm, nhưng không thể bỏ qua tạm dừng khẩn cấp.
@@ -69,12 +71,12 @@ export function SettlementOwnerEnginePanel({groupId,initial,requestedEnabled}:{
       </p>}
     </div>
     {view.enabled?
-      <button type="button" disabled={busy||!canDisable}
+      <button type="button" disabled={busy||refreshing||!canDisable}
         onClick={()=>setIntent(false)}
         className="min-h-11 rounded-xl border px-4 text-sm font-medium disabled:opacity-50">
         Tắt Financial Engine của nhóm
       </button>
-      :<button type="button" disabled={busy||!canEnable}
+      :<button type="button" disabled={busy||refreshing||!canEnable}
         onClick={()=>setIntent(true)}
         className="min-h-11 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">
         Bật Financial Engine cho nhóm
@@ -83,15 +85,15 @@ export function SettlementOwnerEnginePanel({groupId,initial,requestedEnabled}:{
       className="space-y-2 rounded-xl border p-3">
       <p className="text-sm">
         {intent?
-          "Bật thanh toán theo kỳ cho nhóm này? Giao dịch vẫn yêu cầu xác nhận của các bên và phải tuân thủ giới hạn số dư.":
+          "Bật thanh toán theo kỳ cho nhóm này? Giao dịch có tiền thực chuyển cần xác nhận của hai bên. Bù trừ 0đ đủ điều kiện được xử lý tự động.":
           "Tắt tạo giao dịch tài chính mới cho nhóm này? Các khoản đã xác nhận và lịch sử không bị xóa."}
       </p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={busy} onClick={()=>void change(intent)}
+        <button type="button" disabled={busy||refreshing} onClick={()=>void change(intent)}
           className="min-h-11 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">
           {busy?"Đang lưu...":"Xác nhận"}
         </button>
-        <button type="button" disabled={busy} onClick={()=>setIntent(null)}
+        <button type="button" disabled={busy||refreshing} onClick={()=>setIntent(null)}
           className="min-h-11 rounded-xl border px-4 text-sm">Hủy</button>
       </div>
     </div>}

@@ -45,9 +45,32 @@ test("pending cash is not counted as paid or made available for setoff",()=>{
   assert.equal(x.residualMinor,"30000");
   assert.equal(x.show,true);
 });
-test("single-direction pair without pending/history is omitted; historical proposal remains accessible",()=>{
-  assert.equal(summarizeBilateralPreview(pair("A","B","0","50000")).show,false);
+test("one-direction debt is visible but never creates a fictitious noncash offset",()=>{
+  for(const [a,b] of [["0","50000"],["50000","0"]]){
+    const p=summarizeBilateralPreview(pair("A","B",a,b));
+    assert.equal(p.show,true);
+    assert.equal(p.oneWay,true);
+    assert.equal(p.canOffset,false);
+    assert.equal(p.offsetMinor,"0");
+    assert.equal(p.residualMinor,"50000");
+  }
+  assert.equal(summarizeBilateralPreview(pair("A","B","0","0")).show,false);
   assert.equal(summarizeBilateralPreview(pair("A","B","0","0","0","0",true)).show,true);
+});
+test("equal reciprocal debt requires a real noncash offset even though net cash is zero",()=>{
+  const p=summarizeBilateralPreview(pair("A","B","50000","50000"));
+  assert.equal(p.show,true);
+  assert.equal(p.canOffset,true);
+  assert.equal(p.zeroNetOffset,true);
+  assert.equal(p.offsetMinor,"50000");
+  assert.equal(p.residualMinor,"0");
+  assert.equal(p.pairSettled,false);
+  assert.equal(p.hasCompletedSetoff,false);
+  assert.equal(p.debtorId,null);
+  assert.match(view,/Xác nhận bù trừ/);
+  assert.match(view,/runOneWay\("start"\)/);
+  assert.match(view,/runOneWay\("confirm",request.id\)/);
+  assert.match(view,/!p.zeroNetOffset/);
 });
 test("applied noncash proof stays visible with zero newly available offset and no proposal head",()=>{
   const x=pair("Dang","Tung","145334","0");
@@ -116,6 +139,6 @@ test("finance UI discovers all counterparts, stays actor-scoped, and preserves s
   assert.match(view,/\/settlements/);
   assert.match(view,/cashActionCopy/);
   assert.match(view,/const financeReady=financialEngineEnabled&&requestedEnabled/);
-  assert.match(view,/disabled=\{!enabled\|\|Boolean\(sending\)\}/);
+  assert.match(view,/disabled=\{!enabled\|\|loading\|\|refreshing\|\|loadedKey!==readKey\|\|Boolean\(sending\)\}/);
   assert.doesNotMatch(view,/<details|window\.confirm|financialEngineEnabled\s*=\s*true/i);
 });

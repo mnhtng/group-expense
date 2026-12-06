@@ -22,7 +22,7 @@ export async function POST(request: Request, { params }: Ctx) {
   const { groupId } = await params;
   try {
     const body = await readJson(request) as ExpenseInput;
-    const saved = await createExpense(groupId, session.user.id, body);
+    const saved = await createExpense(groupId, session.user.id, body, request.headers.get("Idempotency-Key")??undefined);
     return NextResponse.json(saved, { status: 201, headers: noStoreHeaders });
   } catch (error) { return expenseErrorResponse(error); }
 }

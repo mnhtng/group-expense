@@ -11,12 +11,34 @@ const ids=(groupId:string,cycleId:string)=>{
 };
 const MAX_EXPORT=20000;
 const asMoney=(v:string)=>BigInt(v);
+// Pending transfer requests, distinct from gross obligation reservations.
+// A paired intent has no ordinary settlement until final confirmation.
+const pendingCashProjection=`  SELECT s.id::text AS id,'cash' AS kind,s.debtor_id,s.creditor_id,s.initiated_by,
+    sum(a.amount_minor)::text AS amount
+  FROM group_settlement_cycle_snapshot_obligations src
+  JOIN settlement_allocations a ON a.obligation_id=src.obligation_id AND a.group_id=src.group_id
+  JOIN settlements s ON s.id=a.settlement_id AND s.group_id=src.group_id
+  WHERE src.group_id=$1 AND src.cycle_id=$2 AND s.status='pending'
+  GROUP BY s.id
+  UNION ALL
+  SELECT s.id::text,'cash',s.debtor_id,s.creditor_id,s.initiated_by,s.amount_minor::text
+  FROM group_settlement_cycle_repayments cr JOIN settlements s ON s.id=cr.settlement_id
+  WHERE cr.group_id=$1 AND cr.cycle_id=$2 AND s.status='pending'
+    AND NOT EXISTS (
+      SELECT 1 FROM group_settlement_cycle_snapshot_obligations src
+      JOIN settlement_allocations a ON a.obligation_id=src.obligation_id AND a.group_id=src.group_id
+      WHERE src.group_id=$1 AND src.cycle_id=$2 AND a.settlement_id=s.id
+    )
+  UNION ALL
+  SELECT ci.id::text,'bilateral',coalesce(ci.debtor_id,ci.party_low),coalesce(ci.creditor_id,ci.party_high),ci.initiated_by,ci.amount_minor::text
+  FROM group_settlement_bilateral_cash_intents ci
+  WHERE ci.group_id=$1 AND ci.cycle_id=$2 AND ci.status='pending'`;
 export type CycleReconciliation={
   cycleId:string;state:string;sourceCount:number;
   originalMinor:string;confirmedCashMinor:string;
   confirmedSetoffMinor:string;pendingCashMinor:string;
   outstandingMinor:string;availableMinor:string;
-  unresolvedDisputes:number;pendingCashRequests:number;
+  unresolvedDisputes:number;pendingCashRequests:number;pendingTransferMinor:string;
   uncompletedInvoices:number;currentProposals:number;
   readyForManualReview:boolean;financialEngineEnabled:boolean;
   settlementCompletedAt:string|null;settlementCompletionOrigin:"automatic"|"backfill"|null;
@@ -125,17 +147,16 @@ export async function readCycleReconciliation(groupId:string,cycleId:string,acto
        !==asMoney(money.availableMinor)||asMoney(money.availableMinor)<0n)
        throw fail(409,"Sổ công nợ gốc không cân bằng, cần đối soát trước.");
     const checks=await c.query<{unresolvedDisputes:number;
-      pendingCashRequests:number;uncompletedInvoices:number;
+      pendingCashRequests:number;pendingTransferMinor:string;uncompletedInvoices:number;
       currentProposals:number}>(`
+      WITH pending AS (${pendingCashProjection})
       SELECT
        (SELECT count(*)::int FROM sc009_dispute_states d
         WHERE d.group_id=$1 AND d.cycle_id=$2
           AND d.status IN('open','awaiting_reporter'))
          AS "unresolvedDisputes",
-       (SELECT count(*)::int FROM group_settlement_cycle_repayments cr
-        JOIN settlements s ON s.id=cr.settlement_id
-        WHERE cr.group_id=$1 AND cr.cycle_id=$2 AND s.status='pending')
-         AS "pendingCashRequests",
+       (SELECT count(*)::int FROM pending) AS "pendingCashRequests",
+       (SELECT coalesce(sum(amount::numeric),0)::text FROM pending) AS "pendingTransferMinor",
        (SELECT count(*)::int FROM group_settlement_cycle_snapshot_expenses se
         JOIN expenses e ON e.id=se.expense_id
         WHERE se.group_id=$1 AND se.cycle_id=$2 AND e.completed_at IS NULL)
@@ -236,4 +257,124 @@ export function csv(headers:string[],rows:(string|number|null)[][]){
     return '"'+safe.replaceAll('"','""')+'"';
   };
   return "\uFEFF"+[headers,...rows].map(r=>r.map(escape).join(",")).join("\r\n")+"\r\n";
+}
+
+/** Read-only completion diagnostics for the complete sealed cycle, not a UI page. */
+export type CycleProgressPair={debtorId:string;creditorId:string;debtor:string;creditor:string;
+  blocked:number;outstanding:string;pending:string;available:string};
+export type ManagedCyclePair={lowId:string;highId:string;lowName:string;highName:string;
+  lowOwesHigh:string;highOwesLow:string;cashPaid:string;setoffAllocated:string;
+  pendingCash:string;pendingCount:number;blocked:number};
+export type CyclePendingDetail={id:string;kind:"cash"|"bilateral";debtor:string;creditor:string;
+  waitingFor:string;waitingForMe:boolean;amount:string};
+export type CycleProgress={ready:boolean;hasSnapshot:boolean;completed:boolean;
+  totalObligations:number;blockedObligations:number;missingBalances:number;
+  outstanding:string;pendingAmount:string;pendingOneWay:string;pendingBilateral:string;available:string;
+  totalInvoices:number;completedInvoices:number;disputes:number;proposals:number;
+  pendingRequests:number;pendingCycleRepayments:number;personalDone:boolean;
+  pairs:CycleProgressPair[];pendingDetails:CyclePendingDetail[];managedPairs:ManagedCyclePair[]};
+export async function readCycleProgress(groupId:string,cycleId:string,actorId:string):Promise<CycleProgress>{
+  return withRead(groupId,cycleId,actorId,async(c,state)=>{
+    if(state!=="locked")throw fail(409,"Chỉ xem tiến độ kỳ đã chốt.");
+    const result=await c.query<CycleProgress>(`WITH balances AS (
+  SELECT src.debtor_id,src.creditor_id,b.obligation_id,
+    b.original_minor,b.outstanding_minor,b.pending_cash_minor,b.available_minor,b.confirmed_cash_minor,b.confirmed_setoff_minor,
+    (b.obligation_id IS NULL OR b.outstanding_minor<>0 OR b.pending_cash_minor<>0
+      OR b.available_minor<>0 OR b.original_minor<>b.confirmed_cash_minor+b.confirmed_setoff_minor) AS blocked
+  FROM group_settlement_cycle_snapshot_obligations src
+  LEFT JOIN bn005_obligation_balances b ON b.obligation_id=src.obligation_id
+  WHERE src.group_id=$1 AND src.cycle_id=$2
+), invoices AS (
+  SELECT e.completed_at,e.deleted_at
+  FROM group_settlement_cycle_snapshot_expenses src
+  JOIN expenses e ON e.id=src.expense_id AND e.group_id=src.group_id
+  WHERE src.group_id=$1 AND src.cycle_id=$2
+), proposals AS (
+  SELECT p.party_low,p.party_high
+  FROM group_settlement_bilateral_heads h
+  JOIN group_settlement_bilateral_proposals p ON p.id=h.current_proposal_id
+  WHERE h.group_id=$1 AND h.cycle_id=$2
+    AND p.created_at>now()-interval '72 hours'
+    AND NOT EXISTS(SELECT 1 FROM group_settlement_bilateral_applications app WHERE app.proposal_id=p.id)
+    AND NOT EXISTS(SELECT 1 FROM group_settlement_bilateral_decision_events ev
+      WHERE ev.proposal_id=p.id AND ev.event_type IN ('reject','revoke','invalidated','expired'))
+), disputes AS (
+  SELECT d.reporter_id,d.counterparty_id
+  FROM sc009_dispute_states d
+  WHERE d.group_id=$1 AND d.cycle_id=$2 AND d.status IN ('open','awaiting_reporter')
+), pending AS (
+  ${pendingCashProjection}
+), pairs AS (
+  SELECT debtor_id,creditor_id,count(*) FILTER (WHERE blocked)::int AS blocked,
+    coalesce(sum(outstanding_minor),0)::text AS outstanding,
+    coalesce(sum(pending_cash_minor),0)::text AS pending,
+    coalesce(sum(available_minor),0)::text AS available
+  FROM balances GROUP BY debtor_id,creditor_id
+  HAVING bool_or(blocked)
+), managed_pairs AS (
+  SELECT least(debtor_id COLLATE "C",creditor_id COLLATE "C") AS low_id,
+    greatest(debtor_id COLLATE "C",creditor_id COLLATE "C") AS high_id,
+    coalesce(sum(outstanding_minor) FILTER(WHERE debtor_id COLLATE "C"<creditor_id COLLATE "C"),0)::text AS forward,
+    coalesce(sum(outstanding_minor) FILTER(WHERE debtor_id COLLATE "C">creditor_id COLLATE "C"),0)::text AS reverse,
+    coalesce(sum(confirmed_cash_minor),0)::text AS cash_paid,
+    coalesce(sum(confirmed_setoff_minor),0)::text AS setoff_allocated,
+    count(*) FILTER(WHERE blocked)::int AS blocked
+  FROM balances GROUP BY 1,2
+), pending_pairs AS (
+  SELECT least(debtor_id COLLATE "C",creditor_id COLLATE "C") AS low_id,
+    greatest(debtor_id COLLATE "C",creditor_id COLLATE "C") AS high_id,
+    sum(amount::numeric)::text AS amount,count(*)::int AS n
+  FROM pending GROUP BY 1,2
+)
+SELECT
+  sc031_cycle_ready($1,$2) AS ready,
+  EXISTS(SELECT 1 FROM group_settlement_cycle_snapshots WHERE group_id=$1 AND cycle_id=$2) AS "hasSnapshot",
+  EXISTS(SELECT 1 FROM group_settlement_cycle_completions WHERE group_id=$1 AND cycle_id=$2) AS completed,
+  (SELECT count(*)::int FROM balances) AS "totalObligations",
+  (SELECT count(*)::int FROM balances WHERE blocked) AS "blockedObligations",
+  (SELECT count(*)::int FROM balances WHERE obligation_id IS NULL) AS "missingBalances",
+  (SELECT coalesce(sum(outstanding_minor),0)::text FROM balances) AS outstanding,
+  (SELECT coalesce(sum(amount::numeric),0)::text FROM pending) AS "pendingAmount",
+  (SELECT coalesce(sum(amount::numeric),0)::text FROM pending WHERE kind='cash') AS "pendingOneWay",
+  (SELECT coalesce(sum(amount::numeric),0)::text FROM pending WHERE kind='bilateral') AS "pendingBilateral",
+  (SELECT coalesce(sum(available_minor),0)::text FROM balances) AS available,
+  (SELECT count(*)::int FROM invoices) AS "totalInvoices",
+  (SELECT count(*)::int FROM invoices WHERE completed_at IS NOT NULL AND deleted_at IS NULL) AS "completedInvoices",
+  (SELECT count(*)::int FROM disputes) AS disputes,
+  (SELECT count(*)::int FROM proposals) AS proposals,
+  (SELECT count(*)::int FROM pending) AS "pendingRequests",
+  (SELECT count(*)::int FROM group_settlement_cycle_repayments cr
+    JOIN settlements s ON s.id=cr.settlement_id
+    WHERE cr.group_id=$1 AND cr.cycle_id=$2 AND s.status='pending') AS "pendingCycleRepayments",
+  NOT EXISTS(SELECT 1 FROM balances WHERE blocked AND $3 IN (debtor_id,creditor_id))
+    AND NOT EXISTS(SELECT 1 FROM pending WHERE $3 IN (debtor_id,creditor_id))
+    AND NOT EXISTS(SELECT 1 FROM proposals WHERE $3 IN (party_low,party_high))
+    AND NOT EXISTS(SELECT 1 FROM disputes WHERE $3 IN (reporter_id,counterparty_id)) AS "personalDone",
+  coalesce((SELECT jsonb_agg(jsonb_build_object('debtorId',p.debtor_id,'creditorId',p.creditor_id,
+    'debtor',coalesce(du.name,'Thành viên'),'creditor',coalesce(cu.name,'Thành viên'),
+    'blocked',p.blocked,'outstanding',p.outstanding,'pending',p.pending,'available',p.available)
+    ORDER BY du.name,cu.name,p.debtor_id,p.creditor_id)
+    FROM pairs p LEFT JOIN "user" du ON du.id=p.debtor_id LEFT JOIN "user" cu ON cu.id=p.creditor_id),'[]'::jsonb) AS pairs,
+  coalesce((SELECT jsonb_agg(jsonb_build_object(
+    'lowId',m.low_id,'highId',m.high_id,'lowName',coalesce(lu.name,'Thành viên'),'highName',coalesce(hu.name,'Thành viên'),
+    'lowOwesHigh',m.forward,'highOwesLow',m.reverse,'cashPaid',m.cash_paid,'setoffAllocated',m.setoff_allocated,
+    'blocked',m.blocked,'pendingCash',coalesce(pp.amount,'0'),'pendingCount',coalesce(pp.n,0)) ORDER BY m.blocked DESC,lu.name,hu.name,m.low_id,m.high_id)
+    FROM managed_pairs m LEFT JOIN pending_pairs pp USING(low_id,high_id)
+    LEFT JOIN "user" lu ON lu.id=m.low_id LEFT JOIN "user" hu ON hu.id=m.high_id
+    WHERE EXISTS(SELECT 1 FROM groups g WHERE g.id=$1 AND g.owner_id=$3)
+      OR EXISTS(SELECT 1 FROM group_settlement_manager_grants gr WHERE gr.group_id=$1 AND gr.user_id=$3 AND gr.revoked_at IS NULL)
+  ),'[]'::jsonb) AS "managedPairs",
+  coalesce((SELECT jsonb_agg(jsonb_build_object('id',p.id,'kind',p.kind,
+    'debtor',coalesce(du.name,'Thành viên'),'creditor',coalesce(cu.name,'Thành viên'),
+    'waitingFor',coalesce(wu.name,'Thành viên'),'amount',p.amount,
+    'waitingForMe',CASE WHEN p.initiated_by=p.debtor_id THEN p.creditor_id=$3 ELSE p.debtor_id=$3 END)
+    ORDER BY du.name,cu.name,p.id)
+    FROM pending p LEFT JOIN "user" du ON du.id=p.debtor_id LEFT JOIN "user" cu ON cu.id=p.creditor_id
+    LEFT JOIN "user" wu ON wu.id=CASE WHEN p.initiated_by=p.debtor_id THEN p.creditor_id ELSE p.debtor_id END
+    WHERE $3 IN (p.debtor_id,p.creditor_id)
+      OR EXISTS(SELECT 1 FROM groups g WHERE g.id=$1 AND g.owner_id=$3)
+      OR EXISTS(SELECT 1 FROM group_settlement_manager_grants gr WHERE gr.group_id=$1 AND gr.user_id=$3 AND gr.revoked_at IS NULL)
+  ),'[]'::jsonb) AS "pendingDetails"`,[groupId,cycleId,actorId]);
+    return result.rows[0];
+  });
 }

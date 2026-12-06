@@ -1,11 +1,16 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { InlineConfirmation } from "@/components/ui/inline-confirmation";
 import { OptionalNoteField } from "@/components/ui/optional-note-field";
 import { DateDMYInput } from "@/components/ui/date-dmy-input";
 import { todayVietnamISO } from "@/lib/date-format";
+
+const subscribeHydration=()=>()=>{};
+const clientReady=()=>true;
+const serverReady=()=>false;
 
 type Member = { id: string; name: string; role: string };
 export type StoredRecurring = {
@@ -20,6 +25,7 @@ export type StoredExpense = {
   items: { id: string; name: string; quantity: number; unitPriceMinor: string;
     shares: { userId: string; amountMinor: string }[] }[];
 };
+type CreateAttempt = {hash:string;key:string;body?:string};
 type Row = {
   key: string; name: string; quantity: string; unitPriceMinor: string;
   participants: string[]; mode: "equal" | "manual"; custom: Record<string, string>;
@@ -35,11 +41,12 @@ function fromStored(item: StoredExpense["items"][number]): Row {
     participants: item.shares.map(s => s.userId), mode: "manual",
     custom: Object.fromEntries(item.shares.map(s => [s.userId, s.amountMinor])) };
 }
-export function ExpenseForm({ groupId, members, expense, recurringMode=false, recurringRule }: {
+export function ExpenseForm({ groupId, members, expense, recurringMode=false, recurringRule, creatorId }: {
   groupId: string; members: Member[]; expense?: StoredExpense;
-  recurringMode?:boolean;recurringRule?:StoredRecurring;
+  recurringMode?:boolean;recurringRule?:StoredRecurring;creatorId?:string;
 }) {
   const router = useRouter();
+  const hydrated=useSyncExternalStore(subscribeHydration,clientReady,serverReady);
   const recurring=recurringMode || Boolean(recurringRule);
   const [title, setTitle] = useState(recurringRule?.title ?? expense?.title ?? "");
   const [notes, setNotes] = useState(recurringRule?.notes ?? expense?.notes ?? "");
@@ -52,8 +59,80 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
     : expense?.items.map(fromStored) ?? [nextRow(members)]);
   const [step,setStep] = useState(0);
   const [saving, setSaving] = useState(false);
+  const submitting = useRef(false);
+  const savedForm = useRef(false);
+  const createRetry=useRef<CreateAttempt|null>(null);
+  const [uncertain,setUncertain]=useState(false);
+  const [committedId,setCommittedId]=useState<string|null>(null);
   const [error, setError] = useState("");
+  const [confirmDiscard,setConfirmDiscard]=useState(false);
   const [removeRowKey,setRemoveRowKey] = useState<string|null>(null);
+  const isNewExpense=!recurring&&!expense;
+  const retryStorage=creatorId?"expense-create-retry:"+creatorId+":"+groupId:null;
+  function readAttempt():CreateAttempt|null{
+    if(createRetry.current)return createRetry.current;
+    if(!retryStorage)return null;
+    try{
+      const value=JSON.parse(sessionStorage.getItem(retryStorage)??"null");
+      if(value&&typeof value.hash==="string"&&typeof value.key==="string")return value as CreateAttempt;
+    }catch{}
+    return null;
+  }
+  function clearAttempt(){
+    createRetry.current=null;setUncertain(false);
+    if(retryStorage){try{sessionStorage.removeItem(retryStorage);}catch{}}
+  }
+  function completeCreate(id:string){
+    savedForm.current=true;
+    setCommittedId(id);
+    clearAttempt();
+    setTitle("");setNotes("");setOccurredOn(todayVietnamISO());
+    setPayerId(members[0]?.id??"");setRows([nextRow(members)]);
+    setRemoveRowKey(null);setStep(0);setError("");
+    // Success is durable even if the browser cannot navigate. Do not permit
+    // another submit until the user explicitly starts a fresh form.
+    try{window.location.replace(`/groups/${groupId}/expenses/${id}`);}catch{}
+  }
+  async function recoverCreate(){
+    const prior=readAttempt();
+    if(!prior?.body||submitting.current)return;
+    submitting.current=true;setSaving(true);setError("");
+    try{
+      const response=await fetch(`/api/groups/${groupId}/expenses`,{
+        method:"POST",credentials:"same-origin",cache:"no-store",
+        headers:{"Content-Type":"application/json","Idempotency-Key":prior.key},
+        body:prior.body,signal:AbortSignal.timeout(25000),
+      });
+      const result=await response.json();
+      if(!response.ok||typeof result.id!=="string")throw Error(result?.error??"Chưa xác minh được yêu cầu cũ.");
+      completeCreate(result.id);
+    }catch(e){setUncertain(true);setError(e instanceof Error?e.message:"Chưa xác minh được yêu cầu cũ.");}
+    finally{submitting.current=false;setSaving(false);}
+  }
+  useEffect(()=>{
+    // A restored document may retain React state and refs after navigation.
+    const restore=(event:PageTransitionEvent)=>{
+      if(event.persisted&&savedForm.current)window.location.reload();
+    };
+    window.addEventListener("pageshow",restore);
+    let active=true;
+    queueMicrotask(()=>{if(active&&retryStorage){try{if(sessionStorage.getItem(retryStorage))setUncertain(true);}catch{}}});
+    return ()=>{active=false;window.removeEventListener("pageshow",restore);};
+  },[retryStorage]);
+  function cancelNewExpense(){
+    if(submitting.current)return;
+    if(readAttempt()){
+      setUncertain(true);
+      setError("Hãy xác minh yêu cầu lưu trước khi hủy khoản chi.");
+      return;
+    }
+    const dirty=Boolean(title.trim()||notes.trim()||occurredOn!==todayVietnamISO()||
+      payerId!==(members[0]?.id??"")||rows.length!==1||
+      rows.some(row=>row.name||row.unitPriceMinor||row.quantity!=="1"||row.mode!=="equal"||
+        row.participants.length!==members.length||members.some(member=>!row.participants.includes(member.id))));
+    if(dirty){setConfirmDiscard(true);return;}
+    window.location.replace(`/groups/${groupId}`);
+  }
   function changeRow(key: string, update: Partial<Row>) {
     setRows(prev => prev.map(row => row.key === key ? { ...row, ...update } : row));
   }
@@ -63,10 +142,16 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
   }, 0n), [rows]);
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving) return;
+    if (!hydrated||submitting.current||committedId||confirmDiscard) return;
     if (!occurredOn) { setError("Ngày chi tiêu không hợp lệ. Nhập theo d/m/yyyy."); return; }
     if (!title.trim()) { setStep(0); setError("Nhập tên khoản chi."); return; }
-    if(step===0){setStep(1);window.scrollTo({top:0});return;}
+    if(step===0){setStep(1);(document.getElementById("app-content")??document.scrollingElement)?.scrollTo({top:0});return;}
+    if(rows.some(row=>!row.name.trim()||!/^\d+$/.test(row.unitPriceMinor)||!/^\d+$/.test(row.quantity)||BigInt(row.quantity)<1n)){
+      setError("Nhập tên món, số lượng và đơn giá hợp lệ.");return;
+    }
+    submitting.current=true;
+    let saved=false;
+    let existingAttempt=false;
     setSaving(true); setError("");
     const payload = {
       title, notes, occurredOn, payerId,
@@ -83,11 +168,27 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
       const path=recurring
         ? `/api/groups/${groupId}/recurring${recurringRule?`/${recurringRule.id}`:""}`
         : `/api/groups/${groupId}/expenses${expense ? `/${expense.id}` : ""}`;
+      let requestKey:string|undefined;
+      if(isNewExpense){
+        const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(payload)));
+        const hash=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,"0")).join("");
+        const prior=readAttempt();
+        existingAttempt=Boolean(prior);
+        if(prior&&prior.hash!==hash){
+          setUncertain(true);
+          setError("Lần lưu trước chưa rõ kết quả. Hãy xử lý yêu cầu cũ trước khi tạo khoản chi khác.");
+          return;
+        }
+        requestKey=prior?.key??crypto.randomUUID();
+        createRetry.current={hash,key:requestKey,body:JSON.stringify(payload)};
+        if(retryStorage){try{sessionStorage.setItem(retryStorage,JSON.stringify(createRetry.current));}catch{}}
+      }
       const response = await fetch(path, {
         method: (recurringRule || expense) ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(requestKey?{"Idempotency-Key":requestKey}:{}) },
         credentials: "same-origin",
         cache: "no-store",
+        signal: AbortSignal.timeout(25000),
         body:JSON.stringify(recurring
           ? (recurringRule
             ? {expectedVersion:recurringRule.version,rule:{
@@ -100,19 +201,33 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
       });
       const result = await response.json();
       if (!response.ok) {
+        // A first, definitive validation rejection cannot have committed.
+        if(isNewExpense&&!existingAttempt&&[400,401,403,404,422].includes(response.status))clearAttempt();
+        else if(isNewExpense)setUncertain(true);
         setError(result?.error ?? "Không thể lưu khoản chi.");
         return;
       }
-      router.push(recurring
+      if(isNewExpense&&typeof result.id!=="string")throw Error("Thiếu mã khoản chi đã lưu.");
+      saved=true;
+      savedForm.current=true;
+      if(isNewExpense){completeCreate(result.id);return;}
+      // Do not leave a successfully saved form in the browser back stack.
+      router.replace(recurring
         ? `/groups/${groupId}/recurring`
         : `/groups/${groupId}/expenses/${result.id}`);
       router.refresh();
     } catch {
-      setError("Lỗi kết nối. Kiểm tra mạng rồi thử lại.");
-    } finally { setSaving(false); }
+      if(isNewExpense&&!saved&&createRetry.current)setUncertain(true);
+      setError(isNewExpense&&!saved&&createRetry.current?"Chưa rõ kết quả lưu. Hãy kiểm tra lại yêu cầu trước khi tạo khoản chi khác.":"Lỗi kết nối. Kiểm tra mạng rồi thử lại.");
+    } finally { setSaving(false);submitting.current=false; }
   }
 
-  return <form onSubmit={onSubmit} className="space-y-5 pb-8">
+  if(committedId)return <section role="status" className="space-y-3 rounded-2xl border bg-card p-4">
+    <p className="font-medium">Đã lưu khoản chi thành công.</p>
+    <Link className="block underline" href={`/groups/${groupId}/expenses/${committedId}`}>Xem khoản chi đã lưu</Link>
+    <button type="button" className="app-action" onClick={()=>{savedForm.current=false;setCommittedId(null);}}>Tạo khoản chi mới</button>
+  </section>;
+  return <form onSubmit={onSubmit} data-ready={hydrated?"true":"false"} inert={!hydrated} autoComplete="off" className="space-y-5 pb-8">
     <div className="app-segments" role="group" aria-label="Bước thêm khoản chi">
       <button type="button" aria-current={step===0?"step":undefined} className={`app-segment ${step===0?"app-segment-active":""}`} onClick={()=>setStep(0)}>Thông tin</button>
       <button type="button" aria-current={step===1?"step":undefined} className={`app-segment ${step===1?"app-segment-active":""}`} onClick={event=>{if(event.currentTarget.form?.reportValidity())setStep(1);}}>Chia tiền</button>
@@ -182,7 +297,7 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
                 className="mt-1 w-full rounded-xl border bg-background p-3 text-base text-foreground"/>
             </label>
             <label className="text-xs text-muted-foreground">Đơn giá (VND)
-              <input type="text" required inputMode="numeric" pattern="[0-9]+" placeholder="65000"
+              <input type="text" required inputMode="numeric" pattern="[0-9]+" autoComplete="off"
                 value={row.unitPriceMinor} onChange={e => changeRow(row.key, { unitPriceMinor: e.target.value.replace(/\s/g, "") })}
                 className="mt-1 w-full rounded-xl border bg-background p-3 text-base text-foreground"/>
             </label>
@@ -228,13 +343,19 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
       })}
     </div>
     }
+    {uncertain&&isNewExpense&&<section role="status" className="space-y-2 rounded-xl border p-3 text-sm">
+      <p>Chưa rõ kết quả lần lưu trước. Kiểm tra và gửi lại chính yêu cầu cũ nếu chưa được lưu; không tạo yêu cầu mới.</p>
+      <button type="button" disabled={saving} className="rounded-xl border px-3 py-2" onClick={()=>void recoverCreate()}>Kiểm tra và lưu lại yêu cầu trước</button>
+      <p className="app-caption">Nếu yêu cầu cũ thuộc phiên bản trước, nhập lại đúng nội dung ban đầu rồi lưu để kiểm tra.</p>
+    </section>}
     {error && <p role="alert" className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
-    <div className="expense-save-footer sticky -mx-5 flex flex-wrap items-center justify-between gap-4 border-t bg-background/95 px-5 py-3 backdrop-blur"
-      style={{bottom:"calc(var(--app-tabbar-content-height, 76px) + var(--app-tabbar-safe-bottom, 12px))"}}>
+    {confirmDiscard&&<InlineConfirmation title="Bỏ khoản chi chưa lưu?" description="Nội dung chưa lưu sẽ bị bỏ." confirmLabel="Bỏ khoản chi" danger busy={saving} onCancel={()=>setConfirmDiscard(false)} onConfirm={()=>{if(submitting.current||readAttempt()){setConfirmDiscard(false);setUncertain(true);return;}window.location.replace(`/groups/${groupId}`);}}/>}
+    <div className="expense-save-footer flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-card p-4">
       {step===1&&<div><p className="text-xs text-muted-foreground">Tổng khoản chi</p>
         <p className="text-lg font-bold tabular-nums">{formatVnd(total)}</p>
         {recurring&&<p className="text-xs text-muted-foreground">Mỗi tháng</p>}</div>}
-      <button type="submit" disabled={saving || !members.length}
+      {isNewExpense&&!confirmDiscard&&<button type="button" disabled={saving} onClick={cancelNewExpense} className="min-h-11 rounded-xl border px-4 text-sm font-medium">Hủy</button>}
+      <button type="submit" disabled={saving || confirmDiscard || !members.length}
         className="rounded-xl bg-primary px-5 py-3 font-semibold text-primary-foreground disabled:opacity-50">
         {step===0?"Tiếp":saving?"Đang lưu...":recurring
           ? recurringRule?"Lưu mẫu định kỳ":"Tạo chi phí hằng tháng"
