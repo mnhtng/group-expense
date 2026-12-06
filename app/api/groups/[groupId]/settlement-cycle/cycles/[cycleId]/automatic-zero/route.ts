@@ -2,6 +2,7 @@ import {revalidatePath} from "next/cache";
 import {NextResponse} from "next/server";
 import {withAuthenticatedApi} from "@/lib/security/api-guards";
 import {settlementError} from "@/lib/settlement-cycles/http";
+import {SettlementError} from "@/lib/settlements/service";
 import {settleAutomaticZeroPairs} from "@/lib/settlement-cycles/automatic-zero";
 type Context={params:Promise<{groupId:string;cycleId:string}>};
 // POST only: opening a period explicitly invokes an authenticated system
@@ -17,5 +18,8 @@ export const POST=withAuthenticatedApi<Context>(async(request,{params},user)=>{
       revalidatePath(`/groups/${groupId}/cycles`);
     }
     return NextResponse.json(result,{headers:{"Cache-Control":"private, no-store"}});
-  }catch(error){return settlementError(error);}
+  }catch(error){
+    if(error instanceof SettlementError)return NextResponse.json({error:error.message},{status:error.statusCode,headers:{"Cache-Control":"private, no-store"}});
+    return settlementError(error);
+  }
 });

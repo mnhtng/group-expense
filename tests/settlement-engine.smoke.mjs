@@ -501,6 +501,116 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     assert.deepEqual(lockNotices.rows.map(row=>row.recipient_id).sort(),[a.id,third.id,b.id,fourth.id].sort(),
       'system setoff also notifies the participant who sealed the cycle');
     assert.equal((await req('POST',cycles+'/'+zeroCycle+'/automatic-zero',undefined,b)).body.applied,0);
+    // Full acceptance matrix: A->B 100k, B->A 100k, B->C 150k,
+    // C->B 50k, C->D 80k, D->A 40k. All four actors have genuine sessions.
+    const matrixMade=await req('POST',cycles,{expectedScheduleVersion:1,requestKey:randomUUID(),startDate:date(-4),endDate:date(-3)},a);
+    assert.equal(matrixMade.status,201,matrixMade.text);
+    const matrixId=matrixMade.body.cycle.id,matrix=cycles+'/'+matrixId;
+    for(const [debtor,creditor,amount] of [[a,b,'100000'],[b,a,'100000'],[b,third,'150000'],[third,b,'50000'],[third,fourth,'80000'],[fourth,a,'40000']]){
+      const bill=await req('POST',root+'/expenses',{title:'R4 acceptance matrix',occurredOn:date(-4),payerId:creditor.id,
+        items:[{name:'Matrix obligation',quantity:1,unitPriceMinor:amount,participants:[debtor.id]}]},creditor);
+      assert.equal(bill.status,201,bill.text);
+    }
+    assert.equal((await req('POST',matrix+'/review',{expectedVersion:1},a)).status,200);
+    const matrixSnap=await req('GET',matrix+'/snapshot',undefined,a);
+    assert.equal(matrixSnap.status,200,matrixSnap.text);
+    const matrixLock=await req('POST',matrix+'/snapshot',{expectedVersion:2,expectedFingerprint:matrixSnap.body.snapshot.fingerprint,requestKey:randomUUID()},a);
+    assert.equal(matrixLock.status,200,matrixLock.text);
+    const report=async()=>{
+      const response=await req('GET',matrix+'/reconciliation',undefined,a);
+      assert.equal(response.status,200,response.text);
+      return response.body;
+    };
+    const original=await report();
+    assert.equal(original.originalMinor,'520000');
+    assert.equal(original.confirmedSetoffMinor,'200000');
+    assert.equal(original.confirmedCashMinor,'0');
+    assert.equal(original.outstandingMinor,'320000');
+    assert.ok(!original.settlementCompletedAt);
+    assert.equal((await req('POST',matrix+'/automatic-zero',undefined,fourth)).body.applied,0);
+    const wrongGroup=await req('POST','/api/groups/'+outside+'/settlement-cycle/cycles/'+matrixId+'/automatic-zero',undefined,a);
+    assert.ok([403,404,409].includes(wrongGroup.status),wrongGroup.text);
+    const outsiderRead=await req('POST','/api/groups/'+outside+'/settlement-cycle/cycles/'+matrixId+'/automatic-zero',undefined,b);
+    assert.ok([403,404].includes(outsiderRead.status),outsiderRead.text);
+    const matrixPair=matrix+'/bilateral-proposals?partyAId='+encodeURIComponent(b.id)+'&partyBId='+encodeURIComponent(third.id);
+    const openPair=async()=>{
+      const preview=await req('GET',matrixPair,undefined,b);
+      assert.equal(preview.status,200,preview.text);
+      const started=await req('POST',matrix+'/pair-cash',{action:'start',otherId:third.id,
+        expectedVersion:preview.body.currentVersion,expectedFingerprint:preview.body.fingerprint,requestKey:randomUUID()},b);
+      assert.equal(started.status,200,started.text);
+      assert.equal(started.body.amountMinor,'100000');
+      const pending=await req('GET',matrixPair,undefined,third);
+      assert.equal(pending.status,200,pending.text);
+      return pending.body;
+    };
+    const actPair=(action,actor,other,view)=>req('POST',matrix+'/pair-cash',{
+      action,otherId:other.id,expectedVersion:view.currentVersion,
+      expectedFingerprint:view.fingerprint,requestKey:randomUUID()},actor);
+    let pendingMatrix=await openPair();
+    const pendingReport=await report();
+    assert.equal(pendingReport.pendingTransferMinor,'100000');
+    assert.equal(pendingReport.pendingCashMinor,'0');
+    assert.equal(pendingReport.outstandingMinor,'320000');
+    const conflictingObligation=(await owner.query(
+      'SELECT obligation_id FROM group_settlement_cycle_snapshot_obligations WHERE cycle_id=$1 AND debtor_id=$2 AND creditor_id=$3',
+      [matrixId,b.id,third.id])).rows[0].obligation_id;
+    const conflictingCash=await req('POST',root+'/settlements',{requestKey:randomUUID(),allocations:[{obligationId:conflictingObligation,amountMinor:'1'}]},b);
+    assert.equal(conflictingCash.status,409,conflictingCash.text);
+    const batches=await req('GET',matrix+'/repayments',undefined,b);
+    const overlapping=batches.body.pairs.find(p=>p.debtorId===b.id&&p.creditorId===third.id);
+    assert.ok(overlapping,'raw gross ledger remains visible; the write gate must reject overlap');
+    const conflictingBatch=await req('POST',matrix+'/repayments',{expectedCycleVersion:3,requestKey:randomUUID(),debtorId:b.id,creditorId:third.id,expectedFingerprint:overlapping.fingerprint},b);
+    assert.equal(conflictingBatch.status,409,conflictingBatch.text);
+    assert.equal((await report()).pendingCashMinor,'0');
+    assert.equal((await actPair('confirm',b,third,pendingMatrix)).status,403);
+    assert.equal((await actPair('cancel',third,b,pendingMatrix)).status,403);
+    const declined=await actPair('reject',third,b,pendingMatrix);
+    assert.equal(declined.status,200,declined.text);
+    assert.equal(declined.body.state,'rejected');
+    assert.equal((await report()).pendingTransferMinor,'0');
+    assert.equal((await report()).outstandingMinor,'320000');
+    pendingMatrix=await openPair();
+    const cancelledPair=await actPair('cancel',b,third,pendingMatrix);
+    assert.equal(cancelledPair.status,200,cancelledPair.text);
+    assert.equal(cancelledPair.body.state,'cancelled');
+    assert.equal((await report()).outstandingMinor,'320000');
+    pendingMatrix=await openPair();
+    const results=await Promise.all([actPair('confirm',third,b,pendingMatrix),actPair('confirm',third,b,pendingMatrix)]);
+    assert.ok(results.every(x=>x.status===200),JSON.stringify(results.map(x=>({status:x.status,text:x.text}))));
+    assert.equal(results[0].body.settlementId,results[1].body.settlementId);
+    const afterPair=await report();
+    assert.equal(afterPair.confirmedSetoffMinor,'300000');
+    assert.equal(afterPair.confirmedCashMinor,'100000');
+    assert.equal(afterPair.outstandingMinor,'120000');
+    async function matrixCash(debtor,creditor,amount){
+      const available=await req('GET',matrix+'/repayments',undefined,debtor);
+      const pair=available.body.pairs.find(x=>x.debtorId===debtor.id&&x.creditorId===creditor.id);
+      assert.equal(pair.availableMinor,amount);
+      const body={expectedCycleVersion:3,requestKey:randomUUID(),debtorId:debtor.id,creditorId:creditor.id,expectedFingerprint:pair.fingerprint};
+      const first=await req('POST',matrix+'/repayments',body,debtor);
+      assert.equal(first.status,201,first.text);
+      const replay=await req('POST',matrix+'/repayments',body,debtor);
+      assert.ok([200,201].includes(replay.status),replay.text);
+      assert.equal(replay.body.id,first.body.id);
+      assert.equal((await req('PATCH',root+'/settlements/'+first.body.id,{action:'confirm'},creditor)).status,200);
+    }
+    await matrixCash(third,fourth,'80000');
+    await matrixCash(fourth,a,'40000');
+    const matrixFinal=await report();
+    assert.equal(matrixFinal.originalMinor,'520000');
+    assert.equal(matrixFinal.confirmedSetoffMinor,'300000');
+    assert.equal(matrixFinal.confirmedCashMinor,'220000');
+    assert.equal(matrixFinal.outstandingMinor,'0');
+    assert.equal(matrixFinal.pendingCashMinor,'0');
+    assert.equal(matrixFinal.pendingCashRequests,0);
+    assert.equal(matrixFinal.uncompletedInvoices,0);
+    assert.ok(matrixFinal.settlementCompletedAt);
+    const matrixProof=await owner.query(`
+      SELECT (SELECT count(*)::int FROM group_settlement_cycle_completions WHERE cycle_id=$1) AS completions,
+      (SELECT count(*)::int FROM group_settlement_bilateral_applications WHERE cycle_id=$1) AS applications,
+      (SELECT count(*)::int FROM group_settlement_cycle_snapshot_expenses WHERE cycle_id=$1) AS invoices`,[matrixId]);
+    assert.deepEqual(matrixProof.rows[0],{completions:1,applications:2,invoices:6});
     for(const[name,sql]of FINANCIAL_AUDIT_QUERIES)assert.equal((await owner.query(sql)).rows.length,0,name);
     assert.equal((await req('PATCH',activation,{
       enabled:false,expectedEnabled:true,expectedSettingsVersion:6},a)).status,200,

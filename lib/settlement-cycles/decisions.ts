@@ -235,8 +235,10 @@ export async function decideBilateralProposal(groupId:string,cycleId:string,
       throw error(409,"Bản snapshot của kỳ không còn khớp.");
     const locked=await selectProposal(client,groupId,cycleId,proposalId,true);
     const {view}=await readModel(client,locked,actorId,true);
-    if(view.status==="superseded")
+    if(view.status==="superseded"){
+      if(externalClient&&p.flowOrigin==="paired_cash"&&input.action!=="approve")return {decisionId:null,alreadyRecorded:false,status:view.status,view,conflict:false};
       throw error(409,"Phiên bản đề xuất đã bị thay thế.");
+    }
     if(view.status==="expired"||view.status==="invalidated"){
       const kind=view.status==="expired"?"expired":"invalidated";
       // Existing terminal event is not double-inserted.
@@ -247,7 +249,7 @@ export async function decideBilateralProposal(groupId:string,cycleId:string,
       if(!found.rowCount)
         await appendEvent(client,p,kind,randomUUID(),sha(["bn003-auto",kind,p.id]),null);
       return {decisionId:null,alreadyRecorded:false,status:kind,
-        view:{...view,status:kind},conflict:true};
+        view:{...view,status:kind},conflict:!(externalClient&&p.flowOrigin==="paired_cash"&&input.action!=="approve")};
     }
     if(view.status==="rejected"||view.status==="revoked")
       throw error(409,"Đề xuất đã bị kết thúc, cần tạo phiên bản mới.");
@@ -266,6 +268,9 @@ export async function decideBilateralProposal(groupId:string,cycleId:string,
       view:after.view,conflict:false};
   };
   const result=externalClient?await work(externalClient):await transact(work);
+  // An authenticated paired cancellation/rejection may finish an already
+  // invalidated or expired intent, without approving or applying money.
+  // The orchestrator independently checks the initiator/counterparty role.
   if(result.conflict)throw error(409,result.status==="expired"?
     "Đề xuất đã hết hạn, không thể xác nhận.":"Công nợ hoặc quyền đã thay đổi; xác nhận cũ vô hiệu.");
   return {decisionId:result.decisionId,alreadyRecorded:result.alreadyRecorded,
