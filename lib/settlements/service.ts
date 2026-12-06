@@ -80,6 +80,20 @@ async function memberGate(client:PoolClient, groupId:string, actorId:string) {
   );
   if (!m.rowCount) throw new SettlementError(404, "Không tìm thấy nhóm.");
 }
+/** Must run under the same group lock as paired cash. The pending intent
+ * does not reserve ledger money, but another cash writer must not consume
+ * its exact immutable proposal sources while the two parties are attesting. */
+export async function assertNoPendingPairedCash(client:PoolClient,groupId:string,ids:string[]){
+  if(!ids.length)return;
+  const blocked=await client.query(`
+    SELECT 1 FROM group_settlement_bilateral_sources src
+    JOIN group_settlement_bilateral_cash_intents ci ON ci.proposal_id=src.proposal_id
+      AND ci.group_id=src.group_id AND ci.cycle_id=src.cycle_id
+    WHERE src.group_id=$1 AND src.obligation_id=ANY($2::uuid[]) AND ci.status='pending'
+    LIMIT 1`,[groupId,ids]);
+  if(blocked.rowCount)throw new SettlementError(409,
+    "Nguồn công nợ đang có yêu cầu bù nợ chờ xác nhận. Hãy xử lý yêu cầu đó trước.");
+}
 export async function createSettlement(groupId:string, actorId:string, raw:CreateSettlementInput) {
   const input=normalize(raw);
   return transaction(async client=>{
@@ -114,6 +128,7 @@ export async function createSettlement(groupId:string, actorId:string, raw:Creat
       throw new SettlementError(400,"Chỉ gộp khoản nợ cùng người phải trả và người nhận trong cùng nhóm.");
     if (actorId!==debtor && actorId!==creditor)
       throw new SettlementError(403,"Chỉ hai bên liên quan được báo thanh toán.");
+    await assertNoPendingPairedCash(client,groupId,ids);
     const amounts=new Map(input.allocations.map(a=>[a.obligationId,BigInt(a.amountMinor)]));
     for(const row of rows.rows) {
       const available=BigInt(row.amount_minor)-BigInt(row.confirmed_cash_minor)-
