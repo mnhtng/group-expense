@@ -511,7 +511,16 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
         items:[{name:'Matrix obligation',quantity:1,unitPriceMinor:amount,participants:[debtor.id]}]},creditor);
       assert.equal(bill.status,201,bill.text);
     }
+    // ZERO-014: even with the engine active and equal debts, OPEN and
+    // REVIEW may not create financial entries. Check the actual signed API.
+    assert.equal((await req('POST',matrix+'/automatic-zero',undefined,a)).status,409);
     assert.equal((await req('POST',matrix+'/review',{expectedVersion:1},a)).status,200);
+    assert.equal((await req('POST',matrix+'/automatic-zero',undefined,a)).status,409);
+    const beforeMatrixLock=await owner.query(`
+      SELECT (SELECT count(*)::int FROM group_settlement_bilateral_applications WHERE cycle_id=$1) AS applications,
+      (SELECT count(*)::int FROM group_settlement_cycle_completions WHERE cycle_id=$1) AS completions,
+      (SELECT count(*)::int FROM group_settlement_cycle_snapshots WHERE cycle_id=$1) AS snapshots`,[matrixId]);
+    assert.deepEqual(beforeMatrixLock.rows[0],{applications:0,completions:0,snapshots:0});
     const matrixSnap=await req('GET',matrix+'/snapshot',undefined,a);
     assert.equal(matrixSnap.status,200,matrixSnap.text);
     const matrixLock=await req('POST',matrix+'/snapshot',{expectedVersion:2,expectedFingerprint:matrixSnap.body.snapshot.fingerprint,requestKey:randomUUID()},a);
@@ -611,6 +620,10 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
       (SELECT count(*)::int FROM group_settlement_bilateral_applications WHERE cycle_id=$1) AS applications,
       (SELECT count(*)::int FROM group_settlement_cycle_snapshot_expenses WHERE cycle_id=$1) AS invoices`,[matrixId]);
     assert.deepEqual(matrixProof.rows[0],{completions:1,applications:2,invoices:6});
+    const replayComplete=await Promise.all([req('POST',matrix+'/automatic-zero',undefined,a),req('POST',matrix+'/automatic-zero',undefined,fourth)]);
+    assert.ok(replayComplete.every(x=>x.status===200&&x.body.applied===0&&x.body.completed));
+    assert.equal((await report()).settlementCompletedAt,matrixFinal.settlementCompletedAt);
+    assert.deepEqual((await completionRows()).rows,completedCycle,'later cycles cannot change previous completion history');
     for(const[name,sql]of FINANCIAL_AUDIT_QUERIES)assert.equal((await owner.query(sql)).rows.length,0,name);
     assert.equal((await req('PATCH',activation,{
       enabled:false,expectedEnabled:true,expectedSettingsVersion:6},a)).status,200,
