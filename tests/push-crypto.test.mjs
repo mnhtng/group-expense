@@ -30,7 +30,10 @@ test("RFC8291 encrypted Web Push payload decrypts with recipient keys",()=>{
 });
 test("RFC8292 ES256 VAPID claims verify with the corresponding public key",()=>{
   const vapid=createECDH("prime256v1");const pub=vapid.generateKeys();
-  const priv=vapid.getPrivateKey();
+  // OpenSSL may omit leading zero bytes in the EC private scalar.
+  // RFC 7518 P-256 JWK d is always exactly 32 octets.
+  const raw=vapid.getPrivateKey();
+  const priv=Buffer.concat([Buffer.alloc(32-raw.length),raw]);
   const now=Date.now();
   const token=vapidToken("https://fcm.googleapis.com/fcm/send/test",
     pub.toString("base64url"),priv.toString("base64url"),

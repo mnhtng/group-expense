@@ -16,7 +16,8 @@
     "db:neon-check": "node --env-file-if-exists=.env.local db/neon-check.mjs",
     "db:runtime-check": "node --env-file-if-exists=.env.local db/runtime-finance-check.mjs",
     "test:http": "node --test tests/*.smoke.mjs",
-    "test:finance:audit": "node db/sc007-audit.mjs"
+    "test:finance:audit": "node db/sc007-audit.mjs",
+    "db:release-check": "node db/release-schema-gate.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

@@ -1,4 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "crons": [{ "path": "/api/internal/push-drain", "schedule": "0 2 * * *" }]
+  "crons": [
+    {
+      "path": "/api/internal/push-drain",
+      "schedule": "0 2 * * *"
+    }
+  ],
+  "buildCommand": "pnpm db:release-check && pnpm build"
 }
