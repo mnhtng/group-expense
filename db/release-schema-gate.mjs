@@ -74,9 +74,24 @@ export async function checkReleaseSchema(client,expected,target){
   }
 }
 
+export function releaseGateMode(env){
+  const target=env.VERCEL_ENV;
+  if(!Object.hasOwn(identities,target))throw new GateError("VERCEL_ENV must be production or preview.");
+  // Only Git feature previews without runtime credentials may compile without
+  // live DB verification. develop and every production deployment must fail
+  // closed, even when DATABASE_URL is missing. Unknown ref also fails closed.
+  if(target==="preview"&&env.VERCEL_GIT_COMMIT_REF&&
+    env.VERCEL_GIT_COMMIT_REF!=="develop"&&!env.DATABASE_URL)return "compile-only";
+  if(!env.DATABASE_URL)throw new GateError("Runtime DATABASE_URL is required for this deployment.");
+  return "verify";
+}
+
 async function main(){
   const target=process.env.VERCEL_ENV;
-  if(!Object.hasOwn(identities,target))throw new GateError("VERCEL_ENV must be production or preview.");
+  if(releaseGateMode(process.env)==="compile-only"){
+    console.log("[schema-gate] COMPILE ONLY: unconfigured feature preview; not a verified release.");
+    return;
+  }
   const manifest=await loadMigrationManifest();
   const client=new pg.Client({connectionString:resolveDatabaseUrl("runtime"),connectionTimeoutMillis:10000,query_timeout:20000});
   try{
