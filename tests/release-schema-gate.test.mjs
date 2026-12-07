@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {loadMigrationManifest,verifyManifest,checkReleaseSchema} from "../db/release-schema-gate.mjs";
+import {loadMigrationManifest,verifyManifest,checkReleaseSchema,releaseGateMode} from "../db/release-schema-gate.mjs";
 
 const manifest=[
   {filename:"032_unlocked_cycle_amendments.sql",checksum_sha256:"a".repeat(64)},
@@ -63,4 +63,17 @@ test("Vercel runs mandatory schema gate before Next build and repository manifes
   const actual=await loadMigrationManifest();
   assert.ok(actual.length>=33);
   assert.equal(actual.find(x=>x.filename==="033_automatic_zero_setoff.sql")?.checksum_sha256,"d338f09062b71360fba2d8e95d74c9f0583fca854060f670faa651afa3d2f45c");
+});
+
+test("only explicitly identified unconfigured feature previews may compile without a DB",()=>{
+  assert.equal(releaseGateMode({VERCEL_ENV:"preview",VERCEL_GIT_COMMIT_REF:"feat/demo"}),"compile-only");
+  for(const env of [
+    {VERCEL_ENV:"production",VERCEL_GIT_COMMIT_REF:"main"},
+    {VERCEL_ENV:"production",VERCEL_GIT_COMMIT_REF:"feat/demo"},
+    {VERCEL_ENV:"preview",VERCEL_GIT_COMMIT_REF:"develop"},
+    {VERCEL_ENV:"preview"},
+  ])assert.throws(()=>releaseGateMode(env),/DATABASE_URL is required/);
+  assert.equal(releaseGateMode({VERCEL_ENV:"production",DATABASE_URL:"configured"}),"verify");
+  assert.equal(releaseGateMode({VERCEL_ENV:"preview",VERCEL_GIT_COMMIT_REF:"develop",DATABASE_URL:"configured"}),"verify");
+  assert.equal(releaseGateMode({VERCEL_ENV:"preview",VERCEL_GIT_COMMIT_REF:"feat/demo",DATABASE_URL:"configured"}),"verify");
 });
