@@ -285,7 +285,7 @@ function BilateralPairList({groupId,cycleId,me,counterparts,people,enabled,serve
       <option value="">Tất cả</option>
       {cards.map(({member})=><option key={member.id} value={member.id}>{member.name}</option>)}
     </select>
-    {(busy||refreshing||loadedKey!==readKey)&&<p role="status" className="text-sm text-muted-foreground">Đang tải công nợ… Bạn có thể chọn người; thao tác thanh toán sẽ mở khi dữ liệu đã đồng bộ.</p>}
+    {(busy||refreshing||loadedKey!==readKey)&&<p role="status" className="text-sm text-muted-foreground">Đang tải công nợ của bạn…</p>}
     {!busy&&failed>0&&<p role="alert" className="text-sm">
       Không tải được {failed} cặp. <button type="button" className="underline" onClick={()=>refresh()}>Thử lại</button>
     </p>}
