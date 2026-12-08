@@ -1,3 +1,4 @@
+import {AppIcon} from "@/components/ui/app-icon";
 import {createHash} from "node:crypto";
 import {notFound} from "next/navigation";
 import {requireUser} from "@/lib/auth/session";
@@ -34,7 +35,7 @@ export default async function CycleDetailPage({params,searchParams}:{
   if(view==="progress"&&!locked)notFound();
   const source=locked&&["sources","check"].includes(view)?await readCycleSources(groupId,selected,user.id,page):null;
   const progress=locked&&(["overview","progress"].includes(view)||(view==="settle"&&!selected.settlementCompletedAt))
-    ?await readCycleProgress(groupId,cycleId,user.id).catch(()=>null):null;
+    ?await readCycleProgress(groupId,cycleId,user.id,view==="progress").catch(()=>null):null;
   const people=members.filter(x=>x.id!==user.id).map(x=>({id:x.id,name:x.name}));
   const me=members.find(x=>x.id===user.id)?.name??"Bạn";
   const mode=q.mode==="cash"?"cash":"bilateral";
@@ -56,7 +57,7 @@ export default async function CycleDetailPage({params,searchParams}:{
       {locked?<>
         {selected.settlementCompletedAt&&<section
           aria-label="Kỳ đã hoàn tất" className="app-panel space-y-3">
-          <p className="text-lg font-semibold">✓ Đã quyết toán xong!</p>
+          <p className="flex items-center gap-2 text-lg font-semibold"><AppIcon name="checkCircle" size={20}/>Đã quyết toán xong!</p>
           <p className="app-caption">
             Các khoản nợ đã được xử lý và không còn thanh toán chờ xác nhận.
           </p>
@@ -103,7 +104,7 @@ export default async function CycleDetailPage({params,searchParams}:{
     {locked&&view==="sources"&&source&&<SettlementCycleSourceList groupId={groupId} cycleId={cycleId} source={source} canManage={settings.canManage} members={[...people,{id:user.id,name:me}]}/>}
     {locked&&view==="settle"&&selected.settlementCompletedAt&&
       <section aria-label="Kỳ đã hoàn tất" className="app-panel space-y-3">
-        <p className="text-lg font-semibold">✓ Đã quyết toán xong!</p>
+        <p className="flex items-center gap-2 text-lg font-semibold"><AppIcon name="checkCircle" size={20}/>Đã quyết toán xong!</p>
         <p className="app-caption">Không còn nợ hoặc khoản tiền chờ xác nhận trong kỳ.</p>
         <ActionLink documentNavigation href={base+"?view=check"}>{settings.canManage?"Xem tổng kết kỳ":"Xem tổng kết của tôi"}</ActionLink>
       </section>}

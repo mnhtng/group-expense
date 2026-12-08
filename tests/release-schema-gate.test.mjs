@@ -17,13 +17,14 @@ test("release requires exact migration names and checksums, not just count",()=>
   assert.throws(()=>verifyManifest([],[]),/empty/);
 });
 
-function client({target="production",applied=manifest,proof=true,missingColumn=false,role,readOnly="on",database="group_expense"}={}){
+function client({target="production",applied=manifest,proof=true,missingColumn=false,dismissProof=true,role,readOnly="on",database="group_expense"}={}){
   const queries=[];
   return {queries,async query(sql){
     queries.push(sql);
     if(sql.startsWith("SELECT current_database"))return {rows:[{database,role:role??(target==="production"?"rr005_production_app_20261109":"rr005_staging_app_20261109"),read_only:readOnly}]};
     if(sql.includes("public.schema_migrations"))return {rows:applied};
     if(sql.includes("SELECT origin")&&missingColumn)throw Object.assign(new Error("missing column"),{code:"42703"});
+    if(sql.includes("AS dismiss_ok"))return {rows:[{dismiss_ok:dismissProof,constraint_ok:dismissProof}]};
     if(sql.includes("AS trigger_ok"))return {rows:[{trigger_ok:proof,function_ok:proof,proposal_ok:proof}]};
     return {rows:[]};
   }};
@@ -76,4 +77,15 @@ test("only explicitly identified unconfigured feature previews may compile witho
   assert.equal(releaseGateMode({VERCEL_ENV:"production",DATABASE_URL:"configured"}),"verify");
   assert.equal(releaseGateMode({VERCEL_ENV:"preview",VERCEL_GIT_COMMIT_REF:"develop",DATABASE_URL:"configured"}),"verify");
   assert.equal(releaseGateMode({VERCEL_ENV:"preview",VERCEL_GIT_COMMIT_REF:"feat/demo",DATABASE_URL:"configured"}),"verify");
+});
+
+
+test("notification dismissal release requires the new column, constraint and scoped UPDATE privilege",async()=>{
+  const latest=[...manifest,{filename:"034_notification_dismissal.sql",checksum_sha256:"d".repeat(64)}];
+  const c=client({applied:latest});
+  await checkReleaseSchema(c,latest,"production");
+  assert.ok(c.queries.some(q=>q.includes("SELECT dismissed_at")));
+  const denied=client({applied:latest,dismissProof:false});
+  await assert.rejects(checkReleaseSchema(denied,latest,"production"),/Notification dismissal schema or runtime permission proof failed/);
+  assert.equal(denied.queries.at(-1),"ROLLBACK");
 });

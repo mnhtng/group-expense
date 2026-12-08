@@ -1,4 +1,5 @@
 "use client";
+import {AppIcon} from "@/components/ui/app-icon";
 
 import { useState, useSyncExternalStore } from "react";
 import { installGuide } from "@/lib/pwa/install-support";
@@ -63,16 +64,12 @@ export function InstallBanner(){
         aria-expanded={state.canPrompt?undefined:Boolean(hint)}
         aria-controls={hint?"install-banner-hint":undefined}
         className="flex h-11 shrink-0 items-center px-2 text-xs font-semibold underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring disabled:opacity-50">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
-          strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mr-1.5 size-4">
-          <path d="M12 3v12m-4-4 4 4 4-4M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/>
-        </svg>
+        <AppIcon name="download" size={16} className="mr-1.5"/>
         {state.busy?"Đang mở…":"Cài đặt"}
       </button>
       <button type="button" onClick={dismiss} aria-label="Đóng lời mời cài ứng dụng"
         className="flex size-11 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
-          strokeLinecap="round" aria-hidden="true" className="size-4"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        <AppIcon name="close" size={16}/>
       </button>
     </div>
     {hint&&<p id="install-banner-hint" role="status" className="install-banner-inner mx-auto max-w-2xl pb-3 text-xs leading-relaxed text-muted-foreground">{hint}</p>}

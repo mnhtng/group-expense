@@ -93,7 +93,8 @@ test("RR-001 historical 23-migration evidence reports new source migrations as p
     "029_automatic_expense_completion.sql",
     "030_bilateral_cash_two_actions.sql",
     "031_automatic_cycle_completion.sql",
-    "032_unlocked_cycle_amendments.sql","033_automatic_zero_setoff.sql"]);
+    "032_unlocked_cycle_amendments.sql","033_automatic_zero_setoff.sql",
+    "034_notification_dismissal.sql"]);
   await assert.rejects(verifyMigrationChecksums([...rows,{filename:names[23]}]),/approved baseline/);
   rows[0].checksum_sha256="a".repeat(64);
   await assert.rejects(verifyMigrationChecksums(rows),/checksum drift/);

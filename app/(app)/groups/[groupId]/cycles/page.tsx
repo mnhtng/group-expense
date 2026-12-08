@@ -1,3 +1,4 @@
+import {AppIcon} from "@/components/ui/app-icon";
 import Link from "next/link";
 import {notFound} from "next/navigation";
 import {requireUser} from "@/lib/auth/session";
@@ -64,7 +65,7 @@ export default async function GroupCyclesPage({params,searchParams}:{
           <span className={cycle.settlementCompletedAt
             ?"inline-flex rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
             :"inline-flex rounded-full bg-secondary px-2.5 py-1 text-xs font-medium"}>
-            {cycle.settlementCompletedAt?"✓ Hoàn tất":stateText[cycle.state]}
+            {cycle.settlementCompletedAt?<span className="inline-flex items-center gap-1"><AppIcon name="check" size={14}/>Hoàn tất</span>:stateText[cycle.state]}
           </span>
         </div>
         <span aria-hidden="true" className="text-muted-foreground">→</span>

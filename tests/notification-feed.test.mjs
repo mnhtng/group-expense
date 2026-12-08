@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import { mergeNotificationFeed } from "../lib/notifications/merge-feed.ts";
 
 test("background first-page polling preserves previously loaded older pages",()=>{
@@ -16,4 +17,20 @@ test("older-page requests append unseen results without duplicating cards",()=>{
 });
 test("empty background updates never clear already mounted notifications",()=>{
   assert.deepEqual(mergeNotificationFeed([{id:"a"}],[]),[{id:"a"}]);
+});
+
+
+test("dismiss read notifications preserves event identities and resets inbox pagination",()=>{
+  const read=p=>readFileSync(p,"utf8");
+  const service=read("lib/notifications/service.ts");
+  const route=read("app/api/notifications/read/route.ts");
+  const provider=read("components/notifications/notification-unread-provider.tsx");
+  const migration=read("db/migrations/034_notification_dismissal.sql");
+  assert.match(service,/WHERE n\.recipient_id=\$1 AND n\.dismissed_at IS NULL/);
+  assert.match(service,/WHERE recipient_id=\$1 AND read_at IS NOT NULL AND dismissed_at IS NULL/);
+  assert.match(route,/export const DELETE = withAuthenticatedApi/);
+  assert.match(route,/dismissReadNotifications\(user\.id\)/);
+  assert.match(provider,/loadedOlder\.current=false;setNextCursor\(null\);setRows\(\[\]\)/);
+  assert.match(migration,/CHECK \(dismissed_at IS NULL OR read_at IS NOT NULL\)/);
+  assert.doesNotMatch(migration,/DELETE FROM|DROP TABLE|UPDATE notifications SET/i);
 });

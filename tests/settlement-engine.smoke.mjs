@@ -433,8 +433,15 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
       const detail=root.replace("/api","")+"/cycles/"+cycleId;
       const personalProgress=await req("GET",detail+"?view=progress",undefined,ordinary);
       assert.equal(personalProgress.status,200,personalProgress.text);
-      assert.match(personalProgress.text,/aria-label="Công nợ của tôi"/);
-      assert.doesNotMatch(personalProgress.text,/aria-label="Tiến độ khoản nợ"|Vì sao kỳ chưa đóng|Công nợ khả dụng \(gốc\)/);
+      if(ordinary.id===third.id){ // admin, without delegated settlement manager privileges
+        assert.match(personalProgress.text,/aria-label="Tiến độ khoản nợ"/);
+        assert.match(personalProgress.text,/aria-label="Công nợ toàn nhóm"/);
+        assert.match(personalProgress.text,/Vì sao kỳ chưa đóng/);
+        assert.doesNotMatch(personalProgress.text,/aria-label="Công nợ của tôi"/);
+      }else{
+        assert.match(personalProgress.text,/aria-label="Công nợ của tôi"/);
+        assert.doesNotMatch(personalProgress.text,/aria-label="Tiến độ khoản nợ"|aria-label="Công nợ toàn nhóm"|Vì sao kỳ chưa đóng|Công nợ khả dụng \(gốc\)/);
+      }
       const personalReport=await req("GET",cycles+"/"+cycleId+"/reconciliation",undefined,ordinary);
       assert.equal(personalReport.status,200,personalReport.text);
       assert.equal(personalReport.body.scope,"personal");

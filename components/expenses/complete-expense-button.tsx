@@ -1,4 +1,5 @@
 "use client";
+import {AppIcon} from "@/components/ui/app-icon";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -46,7 +47,7 @@ export function CompleteExpenseButton({groupId,expenseId,version,compact=false}:
       <button type="button" disabled={busy}
         onClick={()=>{setConfirming(true);setError("");}}
         className={`min-h-12 rounded-xl bg-money-in px-4 py-3 text-sm font-semibold text-white disabled:opacity-50 ${compact?"w-full sm:w-auto":""}`}>
-        {compact?"✓ Xác nhận hoàn thành":"Xác nhận hoàn thành khoản chi"}
+        {compact?<span className="inline-flex items-center justify-center gap-1.5"><AppIcon name="check" size={16}/>Xác nhận hoàn thành</span>:"Xác nhận hoàn thành khoản chi"}
       </button>}
     {confirming&&<InlineConfirmation
       title="Chốt hoàn thành khoản chi?"

@@ -1,4 +1,5 @@
 "use client";
+import {AppIcon} from "@/components/ui/app-icon";
 import {useCallback,useEffect,useRef,useState} from "react";
 import type {CycleSourceLine} from "@/lib/settlement-cycles/ui-read";
 import type {CycleReport,CycleAuditEvent}
@@ -146,7 +147,7 @@ export function SettlementCycleOpsPanel({groupId,cycleId,userId,
       </div>
       <p role="status" className="text-sm font-medium">
         {report.settlementCompletedAt
-          ?"✓ Kỳ đã hoàn tất quyết toán."
+          ?<span className="inline-flex items-center gap-1.5"><AppIcon name="checkCircle" size={16}/>Kỳ đã hoàn tất quyết toán.</span>
           :report.readyForManualReview
             ?"Đã trả đủ. Hệ thống đang hoàn tất kỳ."
             :"Còn khoản cần xử lý."}

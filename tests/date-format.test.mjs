@@ -42,7 +42,7 @@ test("all user-facing financial and notification dates use common formatter", ()
     "app/(app)/groups/[groupId]/debts/[debtId]/page.tsx",
     "app/(app)/groups/[groupId]/settlements/page.tsx",
     "app/(app)/groups/[groupId]/settlements/[settlementId]/page.tsx",
-    "components/notifications/notification-inbox.tsx",
+    "components/notifications/notification-card.tsx",
   ];
   for (const path of paths) {
     const source = readFileSync(path, "utf8");

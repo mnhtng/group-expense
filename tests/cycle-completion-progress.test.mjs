@@ -31,7 +31,7 @@ test("progress is a dedicated route, manager diagnostics remain protected and mo
   assert.match(page,/view==="progress"&&/);
   assert.match(page,/href=\{base\+"\?view=progress"\}/);
   assert.match(page,/canManage=\{settings\.canManage\}/);
-  assert.match(panel,/if\(!canManage\)return <PersonalCycleStatus/);
+  assert.match(panel,/if\(!p\.canViewGroupProgress\)return <PersonalCycleStatus/);
   assert.doesNotMatch(page,/aria-label="Trạng thái quyết toán"/);
   assert.match(page,/locked&&!selected\.settlementCompletedAt/);
   assert.match(page,/financialEngineEnabled=\{settings\.effectiveEnabled\}/);
@@ -46,4 +46,15 @@ test("progress is a dedicated route, manager diagnostics remain protected and mo
   assert.match(reconciliation,/scope:"personal"/);
   assert.match(reconciliation,/if\(!canManage\)throw fail\(403,"Chỉ người quản lý kỳ được xuất/);
   assert.doesNotMatch(panel,/fetch\(|method:\s*["']POST/);
+});
+
+
+test("active group admins can read all progress pairs, but not acquire settlement mutation rights",()=>{
+  assert.match(projection,/\$4::boolean AND EXISTS\(SELECT 1 FROM group_members m/);
+  assert.match(projection,/m\.user_id=\$3 AND m\.status='active' AND m\.role='admin'/);
+  assert.match(projection,/allowAdminProgress=false/);
+  assert.match(page,/readCycleProgress\(groupId,cycleId,user\.id,view==="progress"\)/);
+  assert.match(page,/const groupScope=settings\.canManage&&q\.scope==="all"/);
+  assert.match(panel,/<ManagedCyclePairs pairs=\{p\.managedPairs\}/);
+  assert.match(panel,/if\(!p\.canViewGroupProgress\)/);
 });
