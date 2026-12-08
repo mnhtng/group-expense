@@ -193,6 +193,32 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
       "persistent session should be valid for roughly one year",
     );
 
+    // Simulate a valid, old browser session without waiting 24 hours.
+    // The first server-rendered read must not consume the refresh window.
+    {
+      const originalExpiry = new Date(Date.now()+363*24*60*60*1000);
+      await pool.query('UPDATE "session" SET "expiresAt"=$2,"updatedAt"=now()-interval \'2 days\' WHERE id=$1',
+        [activeSession.session.id,originalExpiry]);
+      const page=await fetch(`${origin}/groups`,{headers:{cookie:cookieHeader(jar)},signal:AbortSignal.timeout(10_000)});
+      assert.ok(page.ok);
+      await page.text();
+      const check=await session(jar);
+      assert.equal(check.needsRefresh,true,"server page reads must not consume browser renewal");
+      const before=await pool.query('SELECT "expiresAt" FROM "session" WHERE id=$1',[activeSession.session.id]);
+      assert.equal(new Date(before.rows[0].expiresAt).getTime(),originalExpiry.getTime());
+      const renewal=await post("/api/auth/get-session",{},jar);
+      assert.equal(renewal.status,200);
+      const cookies=renewal.headers.getSetCookie();
+      assert.ok(cookies.some(c=>/session_token=.*;.*Max-Age=/i.test(c)),"refresh must renew persistent browser cookie");
+      const renewed=await renewal.json();
+      assert.equal(renewed.session.id,activeSession.session.id);
+      const after=await pool.query('SELECT "expiresAt" FROM "session" WHERE id=$1',[activeSession.session.id]);
+      assert.ok(new Date(after.rows[0].expiresAt).getTime()>originalExpiry.getTime()+24*60*60*1000);
+      const again=await session(jar);
+      assert.notEqual(again.needsRefresh,true,"fresh sessions must not require another write");
+      assert.equal(await session(new Map()),null,"renewal never authenticates anonymous users");
+    }
+
     const groupScreen = await fetch(`${origin}/groups`, {
       headers: { cookie: cookieHeader(jar) },
       signal: AbortSignal.timeout(10_000),
