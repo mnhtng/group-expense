@@ -86,7 +86,27 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
       VALUES($1,$2,1,'manual','UTC',$3,$4,$5)`,[randomUUID(),groupId,date(-6),date(-6)+'T00:00:00Z',a.id]);
     const made=await req('POST',cycles,{expectedScheduleVersion:1,requestKey:randomUUID(),startDate:date(-3),endDate:date(-1)},a);
     assert.equal(made.status,201,made.text);const cycleId=made.body.cycle.id;
+    const cycleListPath=root.replace('/api','')+'/cycles';
+    const cycleDetailPath=cycleListPath+'/'+cycleId;
+    async function assertCycleVisibility(actor,visible,tab='active'){
+      const list=await req('GET',cycleListPath+'?tab='+tab,undefined,actor);
+      assert.equal(list.status,200,list.text);
+      assert.equal(list.text.includes('href="'+cycleDetailPath+'"'),visible,'cycle tab visibility: '+tab);
+    }
+    async function assertDraftHidden(actor){
+      const data=await req('GET',cycles,undefined,actor);
+      assert.equal(data.status,200,data.text);
+      assert.ok(!data.body.cycles.some(c=>c.id===cycleId),'draft hidden from member API');
+      await assertCycleVisibility(actor,false);
+      const direct=await req('GET',cycleDetailPath,undefined,actor);
+      assert.ok(direct.status===404||(direct.status===200&&!direct.text.includes('Kiểm tra số liệu')&&!direct.text.includes('Kỳ đang mở.')),'draft must not render for member');
+    }
+    await assertCycleVisibility(a,true);
+    await assertDraftHidden(b);
+    await assertDraftHidden(third); // Group admin without a settlement-manager grant.
     assert.equal((await req('POST',cycles+'/'+cycleId+'/review',{expectedVersion:1},a)).status,200);
+    await assertCycleVisibility(a,true);
+    await assertDraftHidden(b);
     for(const [payer,participant,amount]of [[a,b,'130000'],[b,a,'100000'],[a,third,'7000'],[third,a,'3000'],[b,third,'5000'],[third,b,'5000'],[a,fourth,'6000']]){
       const bill=await req('POST',root+'/expenses',{title:'SC025 original bill',occurredOn:date(-2),payerId:payer.id,
         items:[{name:'Original source',quantity:1,unitPriceMinor:amount,participants:[participant.id]}]},payer);
@@ -106,6 +126,9 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     assert.equal(memberReview.status,403,memberReview.text);
     const locked=await req('POST',snapshotUrl,{expectedVersion:2,expectedFingerprint:snap.body.snapshot.fingerprint,requestKey:randomUUID()},a);
     assert.equal(locked.status,200,locked.text);
+    await assertCycleVisibility(b,true);
+    await assertCycleVisibility(b,false,'completed');
+    assert.ok((await req('GET',cycles,undefined,b)).body.cycles.some(c=>c.id===cycleId&&c.state==='locked'));
     const completionRows=()=>owner.query(
       'SELECT cycle_id,origin,triggered_by FROM group_settlement_cycle_completions WHERE group_id=$1 AND cycle_id=$2',
       [groupId,cycleId]);
@@ -293,6 +316,16 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     assert.equal(oneWay.body.cashStatus.remainingMinor,'6000');
     const repayUrl=cycles+'/'+cycleId+'/repayments';
     const available=await req('GET',repayUrl,undefined,fourth);
+    assert.equal(available.status,200,available.text);
+    assert.ok(available.body.pairs.length>0);
+    assert.ok(available.body.pairs.every(p=>p.debtorId===fourth.id||p.creditorId===fourth.id),
+      'ordinary member must not receive other cash pairs from API');
+    const ownerCashView=await req('GET',repayUrl,undefined,a);
+    assert.equal(ownerCashView.status,200,ownerCashView.text);
+    assert.ok(ownerCashView.body.pairs.some(p=>p.debtorId!==fourth.id&&p.creditorId!==fourth.id),
+      'manager can read pairs outside this member scope');
+    const unrelatedPreview=await req('GET',proposals+'?partyAId='+encodeURIComponent(a.id)+'&partyBId='+encodeURIComponent(third.id),undefined,fourth);
+    assert.equal(unrelatedPreview.status,403,'member cannot read another pair by changing query parameters');
     const onePair=available.body.pairs.find(p=>p.debtorId===fourth.id&&p.creditorId===a.id);
     assert.equal(onePair.availableMinor,'6000');
     // Receiver can initiate a fresh claim; a rejected request must remain terminal.
@@ -364,6 +397,17 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     assert.equal(delegatedPage.status,200,delegatedPage.text);
     assert.match(delegatedPage.text,/aria-label="Công nợ toàn nhóm"/);
     for(const manager of [a,b]){
+      const cashPath=root.replace('/api','')+'/cycles/'+cycleId+'?view=settle&mode=cash';
+      const mine=await req('GET',cashPath,undefined,manager);
+      assert.equal(mine.status,200,mine.text);
+      assert.match(mine.text,/aria-label="Trả tiền của tôi"/);
+      assert.match(mine.text,/aria-label="Phạm vi trả tiền"/);
+      assert.doesNotMatch(mine.text,/aria-label="Trả tiền toàn nhóm"/);
+      const allCash=await req('GET',cashPath+'&scope=all',undefined,manager);
+      assert.equal(allCash.status,200,allCash.text);
+      assert.match(allCash.text,/aria-label="Trả tiền toàn nhóm"/);
+      assert.doesNotMatch(allCash.text,/aria-label="Trả tiền của tôi"/);
+      assert.match(allCash.text,/Không xác nhận thay thành viên/);
       const full=await req("GET",root.replace("/api","")+"/cycles/"+cycleId+"?view=progress",undefined,manager);
       assert.equal(full.status,200,full.text);
       assert.match(full.text,/aria-label="Tiến độ khoản nợ"/);
@@ -376,7 +420,16 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
       assert.equal((await req('GET',settings,undefined,ordinary)).body.canManage,false);
       const memberPage=await req('GET',root.replace('/api','')+'/cycles/'+cycleId+'?view=settle&scope=all',undefined,ordinary);
       assert.equal(memberPage.status,200,memberPage.text);
-      assert.doesNotMatch(memberPage.text,/aria-label="Công nợ toàn nhóm"/);
+      assert.doesNotMatch(memberPage.text,/aria-label="Công nợ toàn nhóm"|aria-label="Phạm vi bù nợ"/);
+      assert.match(memberPage.text,/aria-label="Bù nợ của tôi"/);
+      const cashPage=await req("GET",root.replace("/api","")+"/cycles/"+cycleId+"?view=settle&mode=cash&scope=all",undefined,ordinary);
+      assert.equal(cashPage.status,200,cashPage.text);
+      assert.match(cashPage.text,/aria-label="Trả tiền của tôi"/);
+      assert.doesNotMatch(cashPage.text,/aria-label="Trả tiền toàn nhóm"|aria-label="Phạm vi trả tiền"/);
+      assert.ok(cashPage.text.includes("settlements?scope=personal"));
+      const personalCash=await req("GET",repayUrl,undefined,ordinary);
+      assert.equal(personalCash.status,200,personalCash.text);
+      assert.ok(personalCash.body.pairs.every(p=>p.debtorId===ordinary.id||p.creditorId===ordinary.id));
       const detail=root.replace("/api","")+"/cycles/"+cycleId;
       const personalProgress=await req("GET",detail+"?view=progress",undefined,ordinary);
       assert.equal(personalProgress.status,200,personalProgress.text);
@@ -465,6 +518,14 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     assert.equal(historic.status,200);
     assert.ok(historic.body.cycles.some(c=>c.id===cycleId&&c.state==='locked'&&c.settlementCompletedAt),
       'UI must show completed while the immutable snapshot stays LOCKED');
+    for(const actor of [a,b,fourth]){
+      await assertCycleVisibility(actor,false);
+      await assertCycleVisibility(actor,true,'completed');
+      const completedDetail=await req('GET',cycleDetailPath,undefined,actor);
+      assert.equal(completedDetail.status,200,completedDetail.text);
+      assert.match(completedDetail.text,/Hoàn tất quyết toán/);
+      assert.ok(completedDetail.text.includes('?tab=completed'),'back link returns to completed tab');
+    }
     const reconcile=await req('GET',cycles+'/'+cycleId+'/reconciliation',undefined,a);
     assert.equal(reconcile.status,200,reconcile.text);
     assert.ok(reconcile.body.settlementCompletedAt||reconcile.body.report?.settlementCompletedAt,

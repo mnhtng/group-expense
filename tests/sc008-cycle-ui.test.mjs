@@ -107,3 +107,64 @@ test("SC-008 audits original late source without duplicating debt, only authoriz
   assert.match(service,/withAuthorizedCycleManager\(groupId,actorId/);
   assert.doesNotMatch(late,/amountMinor:|status:"confirmed"/);
 });
+
+
+test("cycle history separates durable completion and restricts drafts at every read boundary",()=>{
+  const life=read("lib/settlement-cycles/lifecycle.ts");
+  const list=read("app/(app)/groups/[groupId]/cycles/page.tsx");
+  const detail=read("app/(app)/groups/[groupId]/cycles/[cycleId]/page.tsx");
+  const manage=read("components/groups/settlement-cycle-lifecycle-panel.tsx");
+  assert.ok(life.includes("const visibility=permissions.canManage?\"\":\" AND state='locked'\""));
+  assert.ok(life.includes('tab==="completed"?completion:"NOT "+completion'));
+  assert.ok(life.includes("group_settlement_cycle_completions done"));
+  assert.ok(life.includes("BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"));
+  assert.equal(life.split("AND ($3::boolean OR state='locked')").length-1,2);
+  assert.ok(list.includes('listSettlementCycleHistoryPage(groupId,user.id,page,tab)'));
+  assert.ok(list.includes('label:"Đã hoàn tất"'));
+  assert.ok(list.includes('label:"Chưa hoàn tất"'));
+  assert.ok(list.includes('pageHref(records.page-1)'));
+  assert.ok(list.includes('pageHref(records.page+1)'));
+  assert.ok(detail.includes('if(!locked&&!settings.canManage)notFound()'));
+  assert.ok(detail.includes('selected.settlementCompletedAt?"completed":"active"'));
+  assert.ok(manage.includes('const activeCycles=cycles.filter(c=>!c.settlementCompletedAt)'));
+  assert.ok(manage.includes('activeCycles.map(cycle=>'));
+});
+
+
+test("personal bilateral selector and cash preview never reveal unrelated pairs to ordinary members",()=>{
+  const ui=read("components/groups/settlement-cycle-finance-panel.tsx");
+  const page=read("app/(app)/groups/[groupId]/cycles/[cycleId]/page.tsx");
+  const cash=read("lib/settlement-cycles/repayments.ts");
+  const bilateral=read("lib/settlement-cycles/proposals.ts");
+  assert.ok(ui.includes('aria-label="Bù nợ của tôi"'));
+  assert.ok(ui.includes('cards.map(({member})=><option'));
+  assert.ok(!ui.includes('counterparts.map(x=><option'));
+  assert.ok(ui.includes('partyAId:me,partyBId:member.id'));
+  assert.ok(page.includes('const groupScope=settings.canManage&&q.scope==="all"'));
+  assert.ok(cash.includes('AND ($3::boolean OR src.debtor_id=$4 OR src.creditor_id=$4)'));
+  assert.ok(cash.includes('allowed.rows[0].canManage,actorId'));
+  assert.ok(cash.includes('gr.revoked_at IS NULL'));
+  assert.ok(cash.includes('actorId!==input.debtorId&&actorId!==input.creditorId'));
+  assert.ok(bilateral.includes('if(actorId!==low&&actorId!==high)throw err(403'));
+});
+
+
+test("cash scope shares server authorization and the manager group view is read only",()=>{
+  const page=read("app/(app)/groups/[groupId]/cycles/[cycleId]/page.tsx");
+  const ui=read("components/groups/settlement-cycle-finance-panel.tsx");
+  const managed=read("components/groups/managed-cycle-pairs.tsx");
+  const history=read("app/(app)/groups/[groupId]/settlements/page.tsx");
+  const settlements=read("lib/settlements/service.ts");
+  assert.ok(page.includes('mode==="cash"&&groupScope'));
+  assert.ok(page.includes('label={mode==="cash"?"Phạm vi trả tiền":"Phạm vi bù nợ"}'));
+  assert.ok(page.includes('listCycleBatchRepayments(groupId,cycleId,user.id)'));
+  assert.ok(page.includes('pendingDetails.filter(row=>row.kind==="cash")'));
+  assert.ok(ui.includes('aria-label="Trả tiền của tôi"'));
+  assert.ok(ui.includes('p.debtorId===userId||p.creditorId===userId'));
+  assert.ok(ui.includes('p.debtorId!==userId&&p.creditorId!==userId'));
+  assert.ok(ui.includes('/settlements?scope=personal'));
+  assert.ok(managed.includes('aria-label="Trả tiền toàn nhóm"'));
+  assert.doesNotMatch(managed,/<button|onClick=|method:\s*["']POST/);
+  assert.ok(history.includes('listGroupSettlements(groupId, user.id, personalOnly)'));
+  assert.ok(settlements.includes('NOT $3::boolean OR s.debtor_id=$1 OR s.creditor_id=$1'));
+});

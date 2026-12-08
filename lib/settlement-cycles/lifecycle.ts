@@ -19,6 +19,7 @@ import {
  */
 export type CycleState="open"|"review"|"locked";
 export type CycleSource="scheduled"|"manual";
+export type CycleHistoryTab="active"|"completed";
 export type CycleRecord={
   id:string;groupId:string;scheduleRevisionId:string;
   source:CycleSource;periodStart:string;periodEnd:string;
@@ -203,8 +204,9 @@ export async function listSettlementCycles(groupId:string,actorId:string,
     throw error(400,"Giới hạn danh sách không hợp lệ.");
   const permissions=await getSettlementSettings(groupId,actorId);
   const rows=await pool.query<RawCycle>(
-    `${qCycle} WHERE group_id=$1 AND cancelled_at IS NULL ORDER BY start_at DESC,id DESC LIMIT $2`,
-    [groupId,limit],
+    `${qCycle} WHERE group_id=$1 AND cancelled_at IS NULL
+       AND ($3::boolean OR state='locked') ORDER BY start_at DESC,id DESC LIMIT $2`,
+    [groupId,limit,permissions.canManage],
   );
   return {cycles:rows.rows.map(publicCycle),canManage:permissions.canManage,
     effectiveEnabled:permissions.effectiveEnabled};
@@ -214,20 +216,35 @@ export async function listSettlementCycles(groupId:string,actorId:string,
  * calculations and never truncates a period's financial source totals.
  */
 export async function listSettlementCycleHistoryPage(
-  groupId:string,actorId:string,page:number,
+  groupId:string,actorId:string,page:number,tab:CycleHistoryTab="active",
 ):Promise<{cycles:CycleRecord[];page:number;totalPages:number;total:number}>{
   assertUuid(groupId);
   if(!Number.isSafeInteger(page)||page<1||page>100000)
     throw error(400,"Trang lịch sử kỳ không hợp lệ.");
-  await getSettlementSettings(groupId,actorId);
-  const [rows,count]=await Promise.all([
-    pool.query<RawCycle>(
-      `${qCycle} WHERE group_id=$1 AND cancelled_at IS NULL ORDER BY start_at DESC,id DESC
-       LIMIT 50 OFFSET $2`,[groupId,(page-1)*50]),
-    pool.query<{n:number}>(
-      "SELECT count(*)::int AS n FROM group_settlement_cycles WHERE group_id=$1 AND cancelled_at IS NULL",
-      [groupId]),
-  ]);
+  if(tab!=="active"&&tab!=="completed")throw error(400,"Tab lịch sử kỳ không hợp lệ.");
+  const permissions=await getSettlementSettings(groupId,actorId);
+  // Only server-selected SQL fragments; never interpolate query-string values.
+  // A completed cycle remains LOCKED. Use the durable completion entry,
+  // not personal balances or the immutable snapshot state, to partition tabs.
+  const visibility=permissions.canManage?"":" AND state='locked'";
+  const completion=`EXISTS(SELECT 1 FROM group_settlement_cycle_completions done
+    WHERE done.group_id=group_settlement_cycles.group_id AND done.cycle_id=group_settlement_cycles.id)`;
+  const predicate=` WHERE group_id=$1 AND cancelled_at IS NULL${visibility}
+    AND ${tab==="completed"?completion:"NOT "+completion}`;
+  const client=await pool.connect();
+  let rows,count;
+  try{
+    // Keep the count and rows consistent if a period finishes concurrently.
+    await client.query("BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    rows=await client.query<RawCycle>(`${qCycle}${predicate} ORDER BY start_at DESC,id DESC
+       LIMIT 50 OFFSET $2`,[groupId,(page-1)*50]);
+    count=await client.query<{n:number}>(
+      "SELECT count(*)::int AS n FROM group_settlement_cycles"+predicate,[groupId]);
+    await client.query("COMMIT");
+  }catch(cause){
+    await client.query("ROLLBACK");
+    throw cause;
+  }finally{client.release();}
   const total=count.rows[0]?.n??0;
   return {cycles:rows.rows.map(publicCycle),page,total,
     totalPages:Math.max(1,Math.ceil(total/50))};
@@ -241,10 +258,11 @@ export async function getSettlementCycleById(
   groupId:string,cycleId:string,actorId:string,
 ):Promise<CycleRecord|null>{
   assertUuid(groupId);assertUuid(cycleId);
-  await getSettlementSettings(groupId,actorId);
+  const permissions=await getSettlementSettings(groupId,actorId);
   const r=await pool.query<RawCycle>(
-    `${qCycle} WHERE group_id=$1 AND id=$2 AND cancelled_at IS NULL LIMIT 1`,
-    [groupId,cycleId],
+    `${qCycle} WHERE group_id=$1 AND id=$2 AND cancelled_at IS NULL
+      AND ($3::boolean OR state='locked') LIMIT 1`,
+    [groupId,cycleId,permissions.canManage],
   );
   return r.rows[0]?publicCycle(r.rows[0]):null;
 }

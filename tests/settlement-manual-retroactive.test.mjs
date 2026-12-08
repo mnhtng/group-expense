@@ -66,8 +66,20 @@ test("Review rejects stale draft edits without changing old 1->2->3 lifecycle mo
 });
 test("Cancelled draft cycles vanish from both public list and direct lookup",()=>{
   const source=read("lib/settlement-cycles/lifecycle.ts");
-  assert.match(source,/WHERE group_id=\$1 AND cancelled_at IS NULL ORDER BY start_at DESC/);
-  assert.match(source,/WHERE group_id=\$1 AND id=\$2 AND cancelled_at IS NULL LIMIT 1/);
+  // Check each read boundary independently: cancelled drafts must stay hidden
+  // even when the role filter and history-tab predicate are present.
+  const list=source.slice(source.indexOf("export async function listSettlementCycles("),
+    source.indexOf("export async function listSettlementCycleHistoryPage("));
+  const history=source.slice(source.indexOf("export async function listSettlementCycleHistoryPage("),
+    source.indexOf("export async function getSettlementCycleById("));
+  const detail=source.slice(source.indexOf("export async function getSettlementCycleById("),
+    source.indexOf("export async function createManualSettlementCycle("));
+  assert.match(list,/WHERE group_id=\$1 AND cancelled_at IS NULL\s+AND \(\$3::boolean OR state='locked'\) ORDER BY start_at DESC/);
+  assert.match(history,/const predicate=.*WHERE group_id=\$1 AND cancelled_at IS NULL\$\{visibility\}/);
+  assert.match(history,/const visibility=permissions\.canManage\?"":" AND state='locked'"/);
+  assert.match(history,/\$\{qCycle\}\$\{predicate\} ORDER BY start_at DESC/);
+  assert.match(history,/SELECT count\(\*\)::int AS n FROM group_settlement_cycles"\+predicate/);
+  assert.match(detail,/WHERE group_id=\$1 AND id=\$2 AND cancelled_at IS NULL\s+AND \(\$3::boolean OR state='locked'\) LIMIT 1/);
   assert.match(source,/cancelled_at=clock_timestamp\(\)/);
   assert.match(source,/period_cancelled/);
 });

@@ -11,7 +11,8 @@ type Context={params:Promise<{groupId:string;cycleId:string}>};
 const unauthorized=()=>NextResponse.json(
   {error:"Chưa đăng nhập."},{status:401,headers:settlementNoStore});
 
-/** Everyone in the group can preview only one-direction cash totals.
+/** Active members preview their own one-direction cash totals; authorized
+ * settlement managers may view the entire group.
  * New scoped cash writes require operator admission and explicit group opt-in.
  */
 export async function GET(_request:Request,{params}:Context){

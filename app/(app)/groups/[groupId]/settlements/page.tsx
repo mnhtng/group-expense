@@ -10,15 +10,16 @@ const vnd = (n: string) => new Intl.NumberFormat("vi-VN").format(BigInt(n)) + " 
 const labels = { pending: "Chờ xác nhận", confirmed: "Đã xác nhận",
   rejected: "Đã từ chối", cancelled: "Đã hủy" } as const;
 
-export default async function SettlementsPage({ params }: { params: Promise<{ groupId: string }> }) {
+export default async function SettlementsPage({ params, searchParams }: { params: Promise<{ groupId: string }>; searchParams:Promise<{scope?:string}> }) {
   const { groupId } = await params;
+  const personalOnly=(await searchParams).scope==="personal";
   const user = await requireUser();
   const [group, settlements] = await Promise.all([
-    getGroupDetails(groupId, user.id), listGroupSettlements(groupId, user.id),
+    getGroupDetails(groupId, user.id), listGroupSettlements(groupId, user.id, personalOnly),
   ]);
   if (!group || !settlements) notFound();
   return <main className="app-page space-y-4">
-    <PageHeader title="Lịch sử trả tiền" context={group.name} backHref={`/groups/${groupId}/debts`} backLabel="Công nợ"/>
+    <PageHeader title={personalOnly?"Lịch sử trả tiền của tôi":"Lịch sử trả tiền"} context={group.name} backHref={`/groups/${groupId}/debts`} backLabel="Công nợ"/>
     <p className="text-sm text-muted-foreground">{settlements.length} giao dịch</p>
     {settlements.length === 0 &&
       <p className="rounded-xl border p-5 text-sm text-muted-foreground">Chưa có giao dịch.</p>}
