@@ -1,6 +1,8 @@
 import "server-only";
 import { betterAuth } from "better-auth";
 import { pool } from "@/lib/db/pool";
+import {passwordResetOTP,RESET_DISABLED_PATHS} from "@/lib/auth/password-reset-otp";
+import {gmailRecoveryConfigured,sendPasswordResetMail} from "@/lib/auth/gmail-recovery";
 
 /**
  * Vercel serves each Preview at its own hostname. Better Auth needs to accept
@@ -30,10 +32,23 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 10,
+    revokeSessionsOnPasswordReset: true,
+  },
+  // Enable only password-recovery OTP routes and only with configured SMTP.
+  disabledPaths: [...RESET_DISABLED_PATHS],
+  plugins: gmailRecoveryConfigured()?[passwordResetOTP(sendPasswordResetMail)]:[],
+  rateLimit: {
+    customRules: {
+      "/email-otp/request-password-reset": {window:60,max:3},
+      "/email-otp/reset-password": {window:60,max:10},
+    },
   },
   session: {
     // Sliding 365-day session; active sessions refresh after 24 hours.
     expiresIn: 365 * 24 * 60 * 60,
     updateAge: 24 * 60 * 60,
+    // Server rendering checks the session without consuming its refresh window.
+    // The browser performs the refresh POST and receives the renewed cookie.
+    deferSessionRefresh: true,
   },
 });
