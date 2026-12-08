@@ -18,6 +18,8 @@ export type AppNotification = {
   id: string; kind: NotificationKind; title: string; body: string;
   href: string; readAt: string | null; createdAt: string;
   actorName: string; groupName: string;
+  amountMinor: string | null; direction: "pay" | "receive" | null;
+  periodStart: string | null; periodEndInclusive: string | null;
 };
 export class NotificationInputError extends Error {
   constructor(public status: 400 | 404, message: string) { super(message); }
@@ -84,9 +86,15 @@ export async function notificationList(userId: string, rawLimit: number, cursor?
   const rows = await pool.query<AppNotification>(
     `SELECT n.id,n.kind,n.title,n.body,n.href,n.read_at::text AS "readAt",
       n.created_at::text AS "createdAt",
-      COALESCE(actor.name,'Hệ thống') AS "actorName",g.name AS "groupName"
+      COALESCE(actor.name,'Hệ thống') AS "actorName",g.name AS "groupName",
+      s.amount_minor::text AS "amountMinor",
+      CASE WHEN s.debtor_id=$1 THEN 'pay' WHEN s.creditor_id=$1 THEN 'receive' END AS direction,
+      cy.period_start::text AS "periodStart",(cy.period_end-1)::text AS "periodEndInclusive"
      FROM notifications n LEFT JOIN "user" actor ON actor.id=n.actor_id
      JOIN groups g ON g.id=n.group_id
+     LEFT JOIN settlements s ON s.id=n.settlement_id AND s.group_id=n.group_id
+       AND $1 IN (s.debtor_id,s.creditor_id)
+     LEFT JOIN group_settlement_cycles cy ON cy.id=n.cycle_id AND cy.group_id=n.group_id
      WHERE n.recipient_id=$1 AND n.dismissed_at IS NULL
        AND ($2::uuid IS NULL OR (n.created_at,n.id) <
           (SELECT c.created_at,c.id FROM notifications c WHERE c.id=$2 AND c.recipient_id=$1))

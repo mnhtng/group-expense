@@ -6,6 +6,8 @@ import {mergeNotificationFeed} from "@/lib/notifications/merge-feed";
 export type Notification={
   id:string;kind:string;title:string;body:string;href:string;
   readAt:string|null;createdAt:string;actorName:string;groupName:string;
+  amountMinor?:string|null;direction?:"pay"|"receive"|null;
+  periodStart?:string|null;periodEndInclusive?:string|null;
 };
 type Feed={unread:number|null;rows:Notification[];nextCursor:string|null;busy:boolean;loadingMore:boolean;mutating:boolean;error:string;
   refresh:()=>Promise<void>;loadMore:()=>Promise<void>;markRead:(id:string)=>Promise<boolean>;markAll:()=>Promise<boolean>;clearRead:()=>Promise<boolean>};

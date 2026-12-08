@@ -946,6 +946,8 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
 
     const confirmedInbox=(await expenseRequest("GET",inboxUrl,undefined,otherJar)).body;
     assert.equal(confirmedInbox.notifications[0].kind,"settlement_confirmed");
+    assert.equal(confirmedInbox.notifications[0].amountMinor,"45000");
+    assert.equal(confirmedInbox.notifications[0].direction,"pay");
     assert.equal(confirmedInbox.unreadCount,4); // confirmed plus the previous three
     const readAll=await expenseRequest("POST",`${inboxUrl}/read-all`,{},otherJar);
     assert.equal(readAll.response.status,200);
