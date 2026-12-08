@@ -37,8 +37,9 @@ export async function readCycleSources(groupId:string,cycle:CycleRecord,
   const client=await pool.connect();
   try{
     await client.query("BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
-    const member=await client.query(`
-      SELECT 1 FROM group_members m JOIN groups g ON g.id=m.group_id
+    const member=await client.query<{canManage:boolean}>(`
+      SELECT (g.owner_id=$2 OR EXISTS(SELECT 1 FROM group_settlement_manager_grants gr WHERE gr.group_id=g.id AND gr.user_id=$2 AND gr.revoked_at IS NULL)) AS "canManage"
+      FROM group_members m JOIN groups g ON g.id=m.group_id
       WHERE m.group_id=$1 AND m.user_id=$2 AND m.status='active'
         AND g.archived_at IS NULL`,[groupId,actorId]);
     if(!member.rowCount)throw invalid(404,"Không tìm thấy nhóm đang hoạt động.");
@@ -47,6 +48,7 @@ export async function readCycleSources(groupId:string,cycle:CycleRecord,
        AND c.state='locked'`,[cycle.id,groupId]);
     if(!scoped.rowCount)throw invalid(404,"Không tìm thấy kỳ đã khóa.");
 
+    const canManage=member.rows[0].canManage;
     const summary=await client.query<{
       sourceCount:number;originalMinor:string;cashMinor:string;
       noncashMinor:string;pendingCashMinor:string;outstandingMinor:string;
@@ -61,8 +63,9 @@ export async function readCycleSources(groupId:string,cycle:CycleRecord,
       FROM group_settlement_cycle_snapshot_obligations src
       JOIN obligations o ON o.id=src.obligation_id AND o.group_id=src.group_id
       JOIN bn005_obligation_balances b ON b.obligation_id=o.id
-      WHERE src.group_id=$1 AND src.cycle_id=$2 AND o.voided_at IS NULL`,
-      [groupId,cycle.id]);
+      WHERE src.group_id=$1 AND src.cycle_id=$2 AND o.voided_at IS NULL
+        AND ($3::boolean OR $4 IN(src.debtor_id,src.creditor_id))`,
+      [groupId,cycle.id,canManage,actorId]);
     const totals=summary.rows[0];
     if(BigInt(totals.originalMinor)-BigInt(totals.cashMinor)-
        BigInt(totals.noncashMinor)!==BigInt(totals.outstandingMinor)||
@@ -92,8 +95,9 @@ export async function readCycleSources(groupId:string,cycle:CycleRecord,
         ON adj.expense_id=src.expense_id
           AND adj.group_id=src.group_id AND adj.target_cycle_id=src.cycle_id
       WHERE src.group_id=$1 AND src.cycle_id=$2 AND o.voided_at IS NULL
+        AND ($4::boolean OR $5 IN(src.debtor_id,src.creditor_id))
       ORDER BY e.occurred_on,src.obligation_id
-      LIMIT 50 OFFSET $3`,[groupId,cycle.id,(page-1)*50]);
+      LIMIT 50 OFFSET $3`,[groupId,cycle.id,(page-1)*50,canManage,actorId]);
     await client.query("COMMIT");
     return {lines:result.rows,totals,page,pageSize:50,
       totalPages:Math.max(1,Math.ceil(totals.sourceCount/50))};

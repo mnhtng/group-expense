@@ -21,11 +21,14 @@ test("unknown unread is distinct from confirmed zero and never opens read-all",(
   assert.match(read("components/notifications/notification-inbox.tsx"),/unread===null\?"Chưa tải số thông báo"/);
   assert.match(read("components/notifications/notification-nav.tsx"),/unread!==null&&unread>0/);
 });
-test("period creation stays compact with valid date defaults; completed overview retains progress",()=>{
+test("period creation stays compact with valid date defaults; completed overview links to dedicated progress",()=>{
   const panel=read("components/groups/settlement-cycle-lifecycle-panel.tsx");
   assert.match(panel,/candidate<=today/);
   assert.match(panel,/!cycles\.some\(c=>start<c\.periodEnd&&end>c\.periodStart\)/);
   assert.match(panel,/setFormOpen\(true\)/);
   assert.match(panel,/<div ref=\{formRef\} id="manual-cycle-form"/);
-  assert.match(read("app/(app)/groups/[groupId]/cycles/[cycleId]/page.tsx"),/const progress=locked&&\(view==="overview"\|\|\(view==="settle"&&!selected\.settlementCompletedAt\)\)/);
+  const detail=read("app/(app)/groups/[groupId]/cycles/[cycleId]/page.tsx");
+  assert.match(detail,/const progress=locked&&\(\["overview","progress"\]\.includes\(view\)/);
+  assert.match(detail,/view==="progress"&&/);
+  assert.match(detail,/href=\{base\+"\?view=progress"\}/);
 });

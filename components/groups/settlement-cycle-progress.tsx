@@ -3,13 +3,36 @@ import {ActionLink} from "@/components/ui/app-screen";
 
 const money=(v:string)=>new Intl.NumberFormat("vi-VN").format(BigInt(v))+" ₫";
 
-export function SettlementCycleProgress({progress:p,base,userId,enabled,showAction=true}:{
-  progress:CycleProgress;base:string;userId:string;enabled:boolean;showAction?:boolean;
+export function PersonalCycleStatus({progress:p,base,enabled,detail=false}:{progress:CycleProgress;base:string;enabled:boolean;detail?:boolean}){
+  const done=p.hasSnapshot&&p.personalDone;
+  return <section aria-label="Công nợ của tôi" className="app-panel space-y-3">
+    <div className="space-y-1">
+      <h2 className="text-base font-semibold">Công nợ của tôi</h2>
+      <p role="status" className={done?"font-medium text-emerald-700 dark:text-emerald-300":"font-medium"}>
+        {done?"Bạn đã hoàn tất công nợ":"Bạn còn khoản cần xử lý"}
+      </p>
+      <p className="app-caption">{p.completed?"Nhóm đã hoàn tất quyết toán.":done?"Bạn không cần thao tác thêm. Nhóm vẫn chưa hoàn tất quyết toán.":"Kiểm tra các khoản liên quan đến bạn."}</p>
+    </div>
+    {!done&&<>
+      <dl className="grid grid-cols-2 gap-2">
+        <div className="min-w-0 rounded-xl bg-secondary/60 p-3"><dt className="app-caption">Nợ gốc còn phải trả</dt><dd className="font-semibold tabular-nums break-words">{money(p.personalOwes)}</dd></div>
+        <div className="min-w-0 rounded-xl bg-secondary/60 p-3"><dt className="app-caption">Nợ gốc còn được nhận</dt><dd className="font-semibold tabular-nums break-words">{money(p.personalReceives)}</dd></div>
+      </dl>
+      <p className="app-caption">Số nợ gốc chưa bù trừ. Xem Trả nợ để biết số tiền thực tế cần chuyển hoặc nhận.</p>
+      {p.personalPendingCount>0&&<p className="text-sm">{p.personalPendingCount} yêu cầu chờ xác nhận ({money(p.personalPendingAmount)}).{p.personalWaitingForMe>0?" "+p.personalWaitingForMe+" đang chờ bạn xác nhận.":""}</p>}
+      {enabled?<ActionLink documentNavigation href={base+"?view=settle"}>Xử lý công nợ của tôi</ActionLink>:<p className="app-caption">Chưa thể thanh toán theo kỳ. Vui lòng liên hệ người quản lý nhóm.</p>}
+    </>}
+    {detail&&<p className="app-caption">Trạng thái này chỉ tính các khoản liên quan đến bạn.</p>}
+  </section>;
+}
+
+export function SettlementCycleProgress({progress:p,base,userId,enabled,canManage}:{
+  progress:CycleProgress;base:string;userId:string;enabled:boolean;canManage:boolean;
 }){
+  if(!canManage)return <PersonalCycleStatus progress={p} base={base} enabled={enabled} detail/>;
   const settled=p.totalObligations-p.blockedObligations;
   const percent=p.totalObligations===0?100:Math.floor(settled*100/p.totalObligations);
   const complete=p.completed;
-  const personalDone=p.hasSnapshot&&p.personalDone;
   const pendingCount=Math.max(p.pendingRequests,p.pendingCycleRepayments);
   const hasPendingBilateral=p.proposals>0||p.pendingDetails.some(row=>row.kind==="bilateral");
   const hasPendingCash=BigInt(p.pendingOneWay)>0n;
@@ -24,13 +47,7 @@ export function SettlementCycleProgress({progress:p,base,userId,enabled,showActi
   ].filter((v):v is string=>v!==null);
   const name=(id:string,n:string)=>id===userId?"Bạn":n;
   return <section aria-label="Tiến độ quyết toán" className="app-panel space-y-4">
-    <div className="space-y-1">
-      <h2 className="text-base font-semibold">Tiến độ quyết toán</h2>
-      <p role="status" className={personalDone?"text-sm font-medium text-emerald-700 dark:text-emerald-300":"text-sm font-medium"}>
-        {personalDone?"Bạn đã hoàn tất công nợ":"Bạn còn khoản cần xử lý hoặc xác nhận"}
-      </p>
-      <p className="app-caption">{complete?"Nhóm đã hoàn tất quyết toán.":personalDone?"Bạn không cần trả thêm. Nhóm vẫn chưa hoàn tất quyết toán.":"Nhóm chưa hoàn tất quyết toán."}</p>
-    </div>
+    <div className="space-y-1"><h2 className="text-base font-semibold">Tiến độ quyết toán</h2><p className="app-caption">{complete?"Nhóm đã hoàn tất quyết toán.":"Nhóm chưa hoàn tất quyết toán."}</p></div>
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2 text-sm">
         <span>Khoản nợ đã xử lý</span><strong className="tabular-nums">{settled}/{p.totalObligations}</strong>
@@ -64,7 +81,7 @@ export function SettlementCycleProgress({progress:p,base,userId,enabled,showActi
       {p.ready?<p className="app-caption">Đã đủ điều kiện đóng kỳ nhưng chưa có bản ghi hoàn tất. Cần kiểm tra cơ chế ghi nhận.</p>:
         blockers.length>0?<ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">{blockers.map(v=><li key={v}>{v}</li>)}</ul>:
         <p className="app-caption">Còn điều kiện đối soát chưa đạt. Cần kiểm tra tổng kết kỳ.</p>}
-      <p className="app-caption">{enabled?"Thanh toán theo kỳ đang hoạt động":"Thanh toán theo kỳ chưa hoạt động (Financial Engine)"}</p>
+
     </div>}
     {p.pairs.length>0&&<details className="rounded-xl border p-3">
       <summary className="cursor-pointer text-sm font-semibold">Các cặp còn công nợ ({p.pairs.length})</summary>
@@ -93,6 +110,6 @@ export function SettlementCycleProgress({progress:p,base,userId,enabled,showActi
       </ul>
       {p.pendingDetails.length<pendingCount&&<p className="mt-2 app-caption">Các yêu cầu khác chỉ hiển thị chi tiết cho người liên quan và người quản lý kỳ.</p>}
     </details>}
-    {!complete&&showAction&&(!personalDone&&enabled?<ActionLink documentNavigation href={base+"?view=settle"}>Xử lý công nợ của tôi</ActionLink>:<ActionLink documentNavigation secondary href={base+"?view=check"}>Xem tổng kết kỳ</ActionLink>)}
+    <ActionLink documentNavigation secondary href={base+"?view=check"}>Xem tổng kết kỳ</ActionLink>
   </section>;
 }

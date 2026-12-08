@@ -1187,6 +1187,9 @@ async function scenario(engine,project,options,actors){
       assert.equal(finished.noncash_docs,1);
       assert.equal(finished.cash_requests,1);
       await owner.page.goto(ORIGIN+detail);
+      assert.equal(await owner.page.getByRole("region",{name:"Tiến độ quyết toán",exact:true}).count(),0);
+      await owner.page.getByRole("link",{name:/Tiến độ quyết toán/}).click();
+      await owner.page.waitForURL(url=>url.searchParams.get("view")==="progress");
       const completedProgress=owner.page.getByRole("region",{name:"Tiến độ quyết toán",exact:true});
       await completedProgress.waitFor();
       const totals=await pool.query(`SELECT (SELECT count(*)::int FROM group_settlement_cycle_snapshot_expenses WHERE cycle_id=$1) AS invoices,
