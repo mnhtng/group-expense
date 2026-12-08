@@ -18,7 +18,7 @@ test("completion is append-only, not a new state of the immutable LOCKED snapsho
   assert.doesNotMatch(sql,/ALTER TABLE group_settlement_cycles[\s\S]*?ADD COLUMN state/);
   assert.match(cycle,/settlementCompletedAt/);
   assert.match(cycle,/state:CycleState/);
-  assert.match(history,/cycle\.settlementCompletedAt\?"✓ Hoàn tất"/);
+  assert.match(history,/cycle\.settlementCompletedAt\?<span[^>]*><AppIcon name="check" size=\{14\}\/>Hoàn tất/);
 });
 
 test("SQL readiness checks complete frozen source, cash, disputes and incomplete invoices",()=>{
@@ -51,7 +51,7 @@ test("finance hooks cannot close cycle before second cash attestation or on reje
 });
 
 test("mobile replaces payments on settled cycle with read-only history and summary",()=>{
-  assert.match(detail,/✓ Đã quyết toán xong!/);
+  assert.match(detail,/<AppIcon name="checkCircle" size=\{20\}\/>Đã quyết toán xong!/);
   assert.match(detail,/Xem tổng kết kỳ/);
   assert.match(detail,/settlementCompletedAt/);
   assert.match(detail,/view==="settle"&&!selected\.settlementCompletedAt/);

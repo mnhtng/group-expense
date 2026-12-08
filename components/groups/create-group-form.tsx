@@ -1,4 +1,5 @@
 "use client";
+import {AppIcon} from "@/components/ui/app-icon";
 import { useRouter } from "next/navigation";
 import { useState,type FormEvent } from "react";
 
@@ -35,8 +36,7 @@ export function CreateGroupForm(){
       className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl
         bg-primary px-6 text-base font-semibold text-primary-foreground
         transition-opacity active:opacity-85 disabled:opacity-50 sm:w-auto">
-      <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor"
-        strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      <AppIcon name="add" size={20}/>
       {busy?"Đang tạo...":"Tạo nhóm"}
     </button>
     {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}

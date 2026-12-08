@@ -1,4 +1,5 @@
 "use client";
+import {AppIcon} from "@/components/ui/app-icon";
 
 import Link from "next/link";
 import {CycleViewLink} from "@/components/ui/app-screen";
@@ -308,7 +309,7 @@ function BilateralPairList({groupId,cycleId,me,counterparts,people,enabled,serve
                 ?BigInt(s.cashPaidMinor)>0n?"Đã trả đủ":"Đã tất toán"
                 :"Đã bù nợ"}
               className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-              <span aria-hidden="true">✓</span>{" "}
+              <AppIcon name="check" size={14}/>
               {s.pairSettled
                 ?BigInt(s.cashPaidMinor)>0n?"Đã trả đủ":"Hoàn tất"
                 :"Đã bù"}

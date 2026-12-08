@@ -1,4 +1,5 @@
 "use client";
+import {AppIcon} from "@/components/ui/app-icon";
 import {NotificationCard} from "@/components/notifications/notification-card";
 import { useRouter } from "next/navigation";
 import {useState} from "react";
@@ -18,10 +19,10 @@ export function NotificationInbox(){
       <p className="text-sm text-muted-foreground">{unread===null?"Chưa tải số thông báo":`${unread} chưa đọc`}</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={mutating||unread===null||unread===0} onClick={markAll}
-          className="min-h-11 rounded-xl border px-3 py-2 text-sm disabled:opacity-50">Đọc tất cả</button>
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3 py-2 text-sm disabled:opacity-50"><AppIcon name="checkAll" size={16}/>Đọc tất cả</button>
         <button type="button" disabled={mutating||busy||unread===null||rows.length===0}
           onClick={()=>setConfirmClear(true)}
-          className="min-h-11 rounded-xl border px-3 py-2 text-sm disabled:opacity-50">Xóa đã đọc</button>
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3 py-2 text-sm disabled:opacity-50"><AppIcon name="trash" size={16}/>Xóa đã đọc</button>
       </div>
     </div>
     {confirmClear&&<div role="group" aria-label="Xác nhận xóa thông báo đã đọc" className="rounded-xl border p-3 space-y-3">

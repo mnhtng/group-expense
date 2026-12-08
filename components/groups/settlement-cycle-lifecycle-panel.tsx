@@ -1,4 +1,5 @@
 "use client";
+import {AppIcon} from "@/components/ui/app-icon";
 
 import {useEffect,useRef,useState,useTransition} from "react";
 import {useRouter} from "next/navigation";
@@ -248,7 +249,7 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
           <span className={cycle.settlementCompletedAt
             ?"rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
             :"rounded-full bg-secondary px-2.5 py-1 text-xs font-medium"}>
-            {cycle.settlementCompletedAt?"✓ Hoàn tất":cycle.state==="locked"?"Đã chốt số liệu":cycle.state==="review"?"Chờ kiểm tra":"Đang mở"}
+            {cycle.settlementCompletedAt?<span className="inline-flex items-center gap-1"><AppIcon name="check" size={14}/>Hoàn tất</span>:cycle.state==="locked"?"Đã chốt số liệu":cycle.state==="review"?"Chờ kiểm tra":"Đang mở"}
           </span>
         </div>
         <p className="text-xs text-muted-foreground">

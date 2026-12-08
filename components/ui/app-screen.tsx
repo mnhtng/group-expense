@@ -1,18 +1,9 @@
 import Link from "next/link";
 import type {ReactNode} from "react";
-import {HugeiconsIcon} from "@hugeicons/react";
-import {Add01Icon,ArrowLeft01Icon,ArrowRight01Icon,Calendar03Icon,MoreHorizontalIcon,
-  Notification01Icon,RepeatIcon,Settings01Icon,UserCircleIcon,UserGroupIcon,Wallet01Icon}
-  from "@hugeicons/core-free-icons";
 import {cn} from "@/lib/utils";
+import {AppIcon,type AppIconName} from "@/components/ui/app-icon";
+export {AppIcon} from "@/components/ui/app-icon";
 
-const icons={add:Add01Icon,back:ArrowLeft01Icon,next:ArrowRight01Icon,calendar:Calendar03Icon,
-  more:MoreHorizontalIcon,bell:Notification01Icon,repeat:RepeatIcon,settings:Settings01Icon,
-  person:UserCircleIcon,groups:UserGroupIcon,wallet:Wallet01Icon};
-export function AppIcon({name,className}:{name:keyof typeof icons;className?:string}){
-  return <HugeiconsIcon icon={icons[name]} size={24} strokeWidth={1.8}
-    aria-hidden="true" className={cn("shrink-0",className)}/>;
-}
 /** Financial subviews may refresh after a background reconciliation. Native
  * navigation avoids racing a query-only client transition with router.refresh.
  * Opt in only on those views; other application links keep Next.js routing. */
@@ -40,7 +31,7 @@ export function GroupedList({children,label}:{children:ReactNode;label?:string})
   return <div className="app-list" role={label?"region":undefined} aria-label={label}>{children}</div>;
 }
 export function NavigationRow({href,title,value,icon,danger=false,documentNavigation=false}:{
-  href:string;title:string;value?:string;icon?:keyof typeof icons;danger?:boolean;documentNavigation?:boolean;
+  href:string;title:string;value?:string;icon?:AppIconName;danger?:boolean;documentNavigation?:boolean;
 }){
   const RowLink=documentNavigation?CycleViewLink:Link;
   return <RowLink href={href} className={cn("app-list-row",danger&&"text-destructive")}>

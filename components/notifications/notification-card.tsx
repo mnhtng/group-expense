@@ -1,17 +1,12 @@
+import {AppIcon} from "@/components/ui/app-icon";
 import {formatDateDMY,formatDateTimeDMY} from "@/lib/date-format";
 import {describeNotification} from "@/lib/notifications/presentation";
 import type {Notification} from "@/components/notifications/notification-unread-provider";
 
-const paths={
-  transfer:"M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4",
-  check:"M5 12l4 4L19 6",
-  cross:"M7 7l10 10M17 7 7 17",
-  calendar:"M7 3v4m10-4v4M4 9h16M5 5h14a1 1 0 0 1 1 1v14H4V6a1 1 0 0 1 1-1Z",
-  repeat:"M5 7h13l-3-3m3 3-3 3M19 17H6l3 3m-3-3 3-3",
-  message:"M4 5h16v11H10l-6 4V5Zm4 4h8m-8 3h5",
-  bell:"M18 8a6 6 0 0 0-12 0c0 6-2 7-2 9h16c0-2-2-3-2-9M10 21h4",
-  receipt:"M5 3l3 2 4-2 4 2 3-2v18l-3-2-4 2-4-2-3 2V3Zm4 6h6m-6 4h6",
-};
+const symbols={
+  transfer:"transfer",check:"checkCircle",cross:"cross",calendar:"calendar",
+  repeat:"repeat",message:"message",bell:"reminder",receipt:"receipt",
+} as const;
 const colors={
   attention:"bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
   success:"bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
@@ -27,6 +22,7 @@ const statusColors={
 
 export function NotificationCard({row,disabled,onOpen}:{row:Notification;disabled:boolean;onOpen:()=>void}){
   const p=describeNotification(row);
+  const iconName=row.kind==="cycle_locked"?"calendarCheck":row.kind==="cycle_review"?"calendarClock":row.kind==="settlement_cancelled"?"ban":row.kind==="cycle_dispute_opened"?"messageWarning":symbols[p.symbol];
   const period=row.periodStart&&row.periodEndInclusive
     ?formatDateDMY(row.periodStart)+" – "+formatDateDMY(row.periodEndInclusive):null;
   const moneyColor=row.kind==="settlement_confirmed"&&row.direction==="receive"
@@ -40,7 +36,7 @@ export function NotificationCard({row,disabled,onOpen}:{row:Notification;disable
   return <button type="button" disabled={disabled} onClick={onOpen}
     className={`relative flex min-h-[72px] w-full min-w-0 items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors hover:bg-secondary/60 active:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60 ${row.readAt?"border-border/60 bg-card":"border-primary/25 bg-primary/[0.035]"}`}>
     <span className={`relative grid size-8 shrink-0 place-items-center rounded-lg ${colors[p.tone]}`}>
-      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={paths[p.symbol]}/></svg>
+      <AppIcon name={iconName} size={18}/>
       {!row.readAt&&<span aria-label="Chưa đọc" className="absolute -right-1 -top-1 size-2.5 rounded-full border-2 border-background bg-primary"/>}
     </span>
     <span className="min-w-0 flex-1 space-y-1">
