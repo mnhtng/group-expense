@@ -40,3 +40,15 @@ test("inbox uses one accessible actionable card and recipient-scoped structured 
   assert.match(card,/formatDateTimeDMY\(row\.createdAt\)/);
   assert.match(card,/onClick=\{onOpen\}/);
 });
+
+
+test("mobile notification cards keep title and amount in the same compact row",()=>{
+  const card=readFileSync("components/notifications/notification-card.tsx","utf8");
+  assert.match(card,/min-h-\[72px\]/);
+  assert.match(card,/size-8 shrink-0/);
+  assert.match(card,/flex-wrap items-baseline justify-between/);
+  assert.match(card,/<strong[^>]*>\{p\.title\}<\/strong>\s*\{p\.amount&&<strong/);
+  assert.match(card,/title=\{metadata\}/);
+  assert.match(card,/\{p\.detail&&/);
+  assert.doesNotMatch(card,/text-xl|space-y-1\.5|width="16" height="16"/);
+});

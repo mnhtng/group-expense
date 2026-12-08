@@ -37,7 +37,7 @@ export function NotificationInbox(){
     {!busy&&!error&&rows.length===0&&<p className="rounded-2xl border border-dashed p-5 text-sm text-muted-foreground">
       Chưa có thông báo.
     </p>}
-    <ul aria-label="Danh sách thông báo" className="space-y-2">
+    <ul aria-label="Danh sách thông báo" className="space-y-1.5">
       {rows.map(row=><li key={row.id} className="min-w-0">
         <NotificationCard row={row} disabled={mutating} onOpen={()=>void open(row)}/>
       </li>)}

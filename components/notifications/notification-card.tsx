@@ -32,28 +32,33 @@ export function NotificationCard({row,disabled,onOpen}:{row:Notification;disable
   const moneyColor=row.kind==="settlement_confirmed"&&row.direction==="receive"
     ?"text-emerald-700 dark:text-emerald-300":row.kind==="settlement_confirmed"&&row.direction==="pay"
       ?"text-red-700 dark:text-red-300":"text-foreground";
+  const metadata=[row.actorName!=="Hệ thống"?row.actorName:null,row.groupName].filter(Boolean).join(" · ");
+  const timestamp=formatDateTimeDMY(row.createdAt);
+  // Do not repeat statuses that are already expressed by the title.
+  const status=["cycle_locked","cycle_review","settlement_rejected","settlement_cancelled","cycle_dispute_closed","cycle_dispute_responded"].includes(row.kind)
+    ?null:p.status;
   return <button type="button" disabled={disabled} onClick={onOpen}
-    className={`relative flex w-full min-w-0 items-start gap-3 rounded-2xl border px-3 py-3 text-left transition-colors hover:bg-secondary/60 active:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60 ${row.readAt?"border-border/60 bg-card":"border-primary/25 bg-primary/[0.035]"}`}>
-    <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${colors[p.tone]}`}>
-      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={paths[p.symbol]}/></svg>
+    className={`relative flex min-h-[72px] w-full min-w-0 items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors hover:bg-secondary/60 active:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60 ${row.readAt?"border-border/60 bg-card":"border-primary/25 bg-primary/[0.035]"}`}>
+    <span className={`relative grid size-8 shrink-0 place-items-center rounded-lg ${colors[p.tone]}`}>
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={paths[p.symbol]}/></svg>
+      {!row.readAt&&<span aria-label="Chưa đọc" className="absolute -right-1 -top-1 size-2.5 rounded-full border-2 border-background bg-primary"/>}
     </span>
-    <span className="min-w-0 flex-1 space-y-1.5">
-      <span className="flex min-w-0 items-start gap-2">
-        <strong className="min-w-0 flex-1 break-words text-sm font-semibold leading-snug">{p.title}</strong>
-        {!row.readAt&&<span aria-label="Chưa đọc" className="mt-1.5 size-2 shrink-0 rounded-full bg-primary"/>}
+    <span className="min-w-0 flex-1 space-y-1">
+      <span className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+        <strong className="min-w-0 flex-1 text-[13px] font-semibold leading-tight [overflow-wrap:anywhere]">{p.title}</strong>
+        {p.amount&&<strong className={`max-w-full text-right text-base font-semibold leading-tight tabular-nums [overflow-wrap:anywhere] ${moneyColor}`}>{p.amount}</strong>}
       </span>
-      {p.amount&&<span className="block">
-        <strong className={`block break-words text-xl font-semibold leading-tight tabular-nums ${moneyColor}`}>{p.amount}</strong>
-        {p.directionLabel&&<span className="block text-xs text-muted-foreground">{p.directionLabel}</span>}
-      </span>}
-      <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs">
-        {p.status&&<span className={`font-medium ${statusColors[p.tone]}`}>{p.status}</span>}
-        {period&&<span className="break-words tabular-nums text-muted-foreground">{period}</span>}
+      <span className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-xs leading-tight text-muted-foreground">
+        <span title={metadata} className="min-w-0 flex-1 truncate">{metadata}</span>
+        {p.directionLabel&&<span className="shrink-0">{p.directionLabel}</span>}
       </span>
-      {p.detail&&<span className="block break-words text-xs leading-relaxed text-muted-foreground">{p.detail}</span>}
-      <span className="block break-words text-xs leading-relaxed text-muted-foreground">{row.actorName!=="Hệ thống"?row.actorName+" · ":""}{row.groupName}</span>
-      <span className="block text-[11px] tabular-nums text-muted-foreground">{formatDateTimeDMY(row.createdAt)}</span>
+      <span className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-[11px] leading-tight">
+        {status&&<span className={`font-medium ${statusColors[p.tone]}`}>{status}</span>}
+        {period&&<span className="min-w-0 break-words tabular-nums text-muted-foreground">{period}</span>}
+        <span className="ml-auto tabular-nums text-muted-foreground">{timestamp}</span>
+      </span>
+      {/* Legacy/unknown events and reminders need their original context. */}
+      {p.detail&&<span className="block text-xs leading-snug text-muted-foreground [overflow-wrap:anywhere]">{p.detail}</span>}
     </span>
-    <svg aria-hidden="true" className="mt-1 shrink-0 text-muted-foreground" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6"/></svg>
   </button>;
 }
