@@ -1856,7 +1856,7 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
     assert.equal((await expenseRequest("GET",sc004Url,undefined,new Map()))
       .response.status,401);
     assert.equal((await expenseRequest("GET",sc004Url,undefined,thirdJar))
-      .response.status,200,"a member may inspect, but not lock");
+      .response.status,403,"a member without settlement delegation cannot inspect full snapshot");
     assert.equal((await expenseRequest("POST",sc004Url,{
       expectedVersion:2,requestKey:randomUUID(),expectedFingerprint:"a".repeat(64),
     },thirdJar)).response.status,403,"admin without delegation cannot lock");
@@ -2010,7 +2010,8 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
       expectedVersion:2,requestKey:randomUUID(),
       expectedFingerprint:sc004Reviewed.fingerprint,
     },jar)).response.status,409,"a second key cannot relock a frozen period");
-    const sc004Sealed=(await expenseRequest("GET",sc004Url,undefined,thirdJar)).body;
+    assert.equal((await expenseRequest("GET",sc004Url,undefined,thirdJar)).response.status,403);
+    const sc004Sealed=(await expenseRequest("GET",sc004Url,undefined,jar)).body;
     assert.equal(sc004Sealed.snapshot.state,"locked");
     assert.equal(sc004Sealed.snapshot.obligationCount,551);
     assert.equal(sc004Sealed.snapshot.pendingCashMinor,"10000");
@@ -3161,7 +3162,7 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
     const sc008List=await sc008Page(sc008ListUrl);
     assert.equal(sc008List.response.status,200,sc008List.html.slice(0,150));
     assert.match(sc008List.html,/Các kỳ/);
-    assert.match(sc008List.html,/Thanh toán theo kỳ chưa hoạt động/);
+    assert.doesNotMatch(sc008List.html,/aria-label="Trạng thái quyết toán"/);
     assert.match(sc008List.html,/Đã chốt số liệu/);
     const sc008OriginalCount=(await pool.query(`
       SELECT count(*)::int AS n FROM group_settlement_cycle_snapshot_obligations
@@ -3169,7 +3170,8 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
     assert.ok(sc008OriginalCount>50,
       "SC-008 needs a >50-source fixture to detect a paginated money bug");
     const sc008Overview=await sc008Page(sc008DetailUrl);
-    assert.match(sc008Overview.html,/Thanh toán theo kỳ chưa hoạt động/);
+    assert.doesNotMatch(sc008Overview.html,/aria-label="Trạng thái quyết toán"|aria-label="Tiến độ quyết toán"/);
+    assert.match(sc008Overview.html,/view=progress/);
     const sc008Source=await sc008Page(sc008DetailUrl+"?view=sources");
     assert.equal(sc008Source.response.status,200,sc008Source.html.slice(0,150));
     assert.match(sc008Source.html,/Khoản trong kỳ/);

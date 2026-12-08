@@ -34,6 +34,7 @@ const pendingCashProjection=`  SELECT s.id::text AS id,'cash' AS kind,s.debtor_i
   FROM group_settlement_bilateral_cash_intents ci
   WHERE ci.group_id=$1 AND ci.cycle_id=$2 AND ci.status='pending'`;
 export type CycleReconciliation={
+  scope:"group";
   cycleId:string;state:string;sourceCount:number;
   originalMinor:string;confirmedCashMinor:string;
   confirmedSetoffMinor:string;pendingCashMinor:string;
@@ -43,6 +44,11 @@ export type CycleReconciliation={
   readyForManualReview:boolean;financialEngineEnabled:boolean;
   settlementCompletedAt:string|null;settlementCompletionOrigin:"automatic"|"backfill"|null;
 };
+export type PersonalCycleReconciliation={
+  scope:"personal";cycleId:string;state:string;settlementCompletedAt:string|null;
+  owesMinor:string;receivesMinor:string;pendingTransferMinor:string;pendingCashRequests:number;
+};
+export type CycleReport=CycleReconciliation|PersonalCycleReconciliation;
 export type CycleAuditEvent={
   id:string;kind:string;eventType:string;actorId:string|null;
   at:string;subjectId:string;description:string;
@@ -104,19 +110,21 @@ const auditUnion=`
    AND $3 IN(d.reporter_id,d.counterparty_id)
 `;
 async function withRead<T>(groupId:string,cycleId:string,actorId:string,
- work:(c:PoolClient,cycleState:string)=>Promise<T>):Promise<T>{
+ work:(c:PoolClient,cycleState:string,canManage:boolean)=>Promise<T>):Promise<T>{
   ids(groupId,cycleId);
   const c=await pool.connect();
   try{
     await c.query("BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
-    const r=await c.query<{state:string}>(`
-      SELECT cy.state FROM group_settlement_cycles cy
+    const r=await c.query<{state:string;canManage:boolean}>(`
+      SELECT cy.state,(g.owner_id=$3 OR EXISTS(SELECT 1 FROM group_settlement_manager_grants gr
+        WHERE gr.group_id=g.id AND gr.user_id=$3 AND gr.revoked_at IS NULL)) AS "canManage"
+      FROM group_settlement_cycles cy
       JOIN groups g ON g.id=cy.group_id AND g.archived_at IS NULL
       JOIN group_members m ON m.group_id=cy.group_id
         AND m.user_id=$3 AND m.status='active'
       WHERE cy.group_id=$1 AND cy.id=$2 AND cy.cancelled_at IS NULL`,[groupId,cycleId,actorId]);
     if(!r.rows[0])throw fail(404,"Không tìm thấy kỳ hoặc bạn không thuộc nhóm.");
-    const value=await work(c,r.rows[0].state);
+    const value=await work(c,r.rows[0].state,r.rows[0].canManage);
     await c.query("COMMIT");return value;
   }catch(e){await c.query("ROLLBACK");throw e;}
   finally{c.release();}
@@ -138,8 +146,27 @@ async function summary(c:PoolClient,groupId:string,cycleId:string){
      WHERE so.group_id=$1 AND so.cycle_id=$2`,[groupId,cycleId]);
   return r.rows[0];
 }
-export async function readCycleReconciliation(groupId:string,cycleId:string,actorId:string){
-  return withRead(groupId,cycleId,actorId,async(c,state)=>{
+export async function readCycleReconciliation(groupId:string,cycleId:string,actorId:string):Promise<CycleReport>{
+  return withRead<CycleReport>(groupId,cycleId,actorId,async(c,state,canManage)=>{
+    if(!canManage){
+      // The member report exposes only own directions and actual pending
+      // transfer requests; never group diagnostics or unrelated pairs.
+      const personal=await c.query<Omit<PersonalCycleReconciliation,"scope"|"cycleId"|"state"|"settlementCompletedAt"> & {completedAt:Date|null}>(`
+        WITH pending AS (${pendingCashProjection})
+        SELECT
+          (SELECT coalesce(sum(b.outstanding_minor),0)::text
+            FROM group_settlement_cycle_snapshot_obligations src JOIN bn005_obligation_balances b ON b.obligation_id=src.obligation_id
+            WHERE src.group_id=$1 AND src.cycle_id=$2 AND src.debtor_id=$3) AS "owesMinor",
+          (SELECT coalesce(sum(b.outstanding_minor),0)::text
+            FROM group_settlement_cycle_snapshot_obligations src JOIN bn005_obligation_balances b ON b.obligation_id=src.obligation_id
+            WHERE src.group_id=$1 AND src.cycle_id=$2 AND src.creditor_id=$3) AS "receivesMinor",
+          (SELECT coalesce(sum(amount::numeric),0)::text FROM pending WHERE $3 IN(debtor_id,creditor_id)) AS "pendingTransferMinor",
+          (SELECT count(*)::int FROM pending WHERE $3 IN(debtor_id,creditor_id)) AS "pendingCashRequests",
+          (SELECT completed_at FROM group_settlement_cycle_completions WHERE group_id=$1 AND cycle_id=$2) AS "completedAt"
+      `,[groupId,cycleId,actorId]);
+      const {completedAt,...money}=personal.rows[0];
+      return {scope:"personal",cycleId,state,...money,settlementCompletedAt:completedAt?.toISOString()??null};
+    }
     const money=await summary(c,groupId,cycleId);
     if(asMoney(money.originalMinor)-asMoney(money.confirmedCashMinor)-
        asMoney(money.confirmedSetoffMinor)!==asMoney(money.outstandingMinor)||
@@ -177,7 +204,7 @@ export async function readCycleReconciliation(groupId:string,cycleId:string,acto
        FROM group_settlement_cycle_completions
        WHERE group_id=$1 AND cycle_id=$2`,[groupId,cycleId]);
     const done=completion.rows[0];
-    return {cycleId,state,...money,...v,
+    return {scope:"group",cycleId,state,...money,...v,
       settlementCompletedAt:done?.completedAt.toISOString()??null,
       settlementCompletionOrigin:done?.origin??null,
       readyForManualReview:state==="locked"&&
@@ -215,7 +242,8 @@ export async function exportCycleCsv(groupId:string,cycleId:string,actorId:strin
       "Mã chứng từ","Mã nguồn","Diễn giải"],history.items.map(e=>
       [e.at,e.kind,e.eventType,e.actorId??"Hệ thống",e.id,e.subjectId,e.description]));
   }
-  return withRead(groupId,cycleId,actorId,async(c,state)=>{
+  return withRead(groupId,cycleId,actorId,async(c,state,canManage)=>{
+    if(!canManage)throw fail(403,"Chỉ người quản lý kỳ được xuất công nợ toàn nhóm.");
     if(state!=="locked")throw fail(409,"Chỉ xuất nghĩa vụ của kỳ đã khóa.");
     const totals=await summary(c,groupId,cycleId);
     if(totals.sourceCount>MAX_EXPORT)throw fail(409,
@@ -272,6 +300,7 @@ export type CycleProgress={ready:boolean;hasSnapshot:boolean;completed:boolean;
   outstanding:string;pendingAmount:string;pendingOneWay:string;pendingBilateral:string;available:string;
   totalInvoices:number;completedInvoices:number;disputes:number;proposals:number;
   pendingRequests:number;pendingCycleRepayments:number;personalDone:boolean;
+  personalOwes:string;personalReceives:string;personalPendingAmount:string;personalPendingCount:number;personalWaitingForMe:number;
   pairs:CycleProgressPair[];pendingDetails:CyclePendingDetail[];managedPairs:ManagedCyclePair[]};
 export async function readCycleProgress(groupId:string,cycleId:string,actorId:string):Promise<CycleProgress>{
   return withRead(groupId,cycleId,actorId,async(c,state)=>{
@@ -346,6 +375,11 @@ SELECT
   (SELECT count(*)::int FROM group_settlement_cycle_repayments cr
     JOIN settlements s ON s.id=cr.settlement_id
     WHERE cr.group_id=$1 AND cr.cycle_id=$2 AND s.status='pending') AS "pendingCycleRepayments",
+  (SELECT coalesce(sum(outstanding_minor),0)::text FROM balances WHERE debtor_id=$3) AS "personalOwes",
+  (SELECT coalesce(sum(outstanding_minor),0)::text FROM balances WHERE creditor_id=$3) AS "personalReceives",
+  (SELECT coalesce(sum(amount::numeric),0)::text FROM pending WHERE $3 IN(debtor_id,creditor_id)) AS "personalPendingAmount",
+  (SELECT count(*)::int FROM pending WHERE $3 IN(debtor_id,creditor_id)) AS "personalPendingCount",
+  (SELECT count(*)::int FROM pending WHERE $3 IN(debtor_id,creditor_id) AND initiated_by<>$3) AS "personalWaitingForMe",
   NOT EXISTS(SELECT 1 FROM balances WHERE blocked AND $3 IN (debtor_id,creditor_id))
     AND NOT EXISTS(SELECT 1 FROM pending WHERE $3 IN (debtor_id,creditor_id))
     AND NOT EXISTS(SELECT 1 FROM proposals WHERE $3 IN (party_low,party_high))
@@ -354,7 +388,10 @@ SELECT
     'debtor',coalesce(du.name,'Thành viên'),'creditor',coalesce(cu.name,'Thành viên'),
     'blocked',p.blocked,'outstanding',p.outstanding,'pending',p.pending,'available',p.available)
     ORDER BY du.name,cu.name,p.debtor_id,p.creditor_id)
-    FROM pairs p LEFT JOIN "user" du ON du.id=p.debtor_id LEFT JOIN "user" cu ON cu.id=p.creditor_id),'[]'::jsonb) AS pairs,
+    FROM pairs p LEFT JOIN "user" du ON du.id=p.debtor_id LEFT JOIN "user" cu ON cu.id=p.creditor_id
+    WHERE $3 IN (p.debtor_id,p.creditor_id)
+      OR EXISTS(SELECT 1 FROM groups g WHERE g.id=$1 AND g.owner_id=$3)
+      OR EXISTS(SELECT 1 FROM group_settlement_manager_grants gr WHERE gr.group_id=$1 AND gr.user_id=$3 AND gr.revoked_at IS NULL)),'[]'::jsonb) AS pairs,
   coalesce((SELECT jsonb_agg(jsonb_build_object(
     'lowId',m.low_id,'highId',m.high_id,'lowName',coalesce(lu.name,'Thành viên'),'highName',coalesce(hu.name,'Thành viên'),
     'lowOwesHigh',m.forward,'highOwesLow',m.reverse,'cashPaid',m.cash_paid,'setoffAllocated',m.setoff_allocated,

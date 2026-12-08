@@ -34,5 +34,21 @@ export function installGuide(env: InstallEnvironment): string | null {
       !/Chrome|Chromium|Edg|OPR|Firefox/i.test(ua)) {
     return "Trên macOS Sonoma 14 trở lên, trong Safari chọn Tệp (File) → Thêm vào Dock (Add to Dock) → Thêm. Bạn cũng có thể tìm “Thêm vào Dock” trong menu Chia sẻ.";
   }
+  if (/EdgA?\//i.test(ua)) {
+    return android
+      ? "Trong Edge, mở menu trình duyệt → Thêm vào điện thoại hoặc Cài đặt ứng dụng nếu có."
+      : "Trong Edge, mở menu ⋯ → Ứng dụng (Apps) → Cài đặt trang web này dưới dạng ứng dụng.";
+  }
+  if (/SamsungBrowser\//i.test(ua)) {
+    return "Trong Samsung Internet, mở menu → Thêm trang vào → Màn hình chính hoặc chọn cài ứng dụng nếu có.";
+  }
+  if (/OPR\/|Opera\//i.test(ua)) {
+    return "Mở menu trình duyệt → Cài đặt ứng dụng hoặc Thêm vào Màn hình chính nếu có.";
+  }
+  if (/Chrome\/|Chromium\//i.test(ua)) {
+    return android
+      ? "Trong Chrome, mở menu ⋮ → Thêm vào Màn hình chính → Cài đặt (nếu có). Nếu chỉ thấy Tạo lối tắt, hãy thử lại bằng tab thường."
+      : "Trong Chrome, mở menu ⋮ → Truyền, lưu và chia sẻ (Cast, save, and share) → Cài đặt trang dưới dạng ứng dụng (Install page as app). Hoặc dùng biểu tượng cài đặt trên thanh địa chỉ nếu có.";
+  }
   return null;
 }

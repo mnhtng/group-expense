@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import Script from "next/script";
+import { NotificationBootstrap } from "@/components/notifications/notification-bootstrap";
 import { InstallBanner } from "@/components/pwa/install-banner";
 
 export const metadata: Metadata = {
@@ -24,6 +26,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className="h-full antialiased font-sans"
     >
       <body className="min-h-full flex flex-col">
+        <Script src="/pwa-install.js?v=2" strategy="beforeInteractive"/>
+        <NotificationBootstrap/>
         <InstallBanner/>
         {children}
       </body>

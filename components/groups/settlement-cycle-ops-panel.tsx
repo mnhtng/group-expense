@@ -1,7 +1,7 @@
 "use client";
 import {useCallback,useEffect,useRef,useState} from "react";
 import type {CycleSourceLine} from "@/lib/settlement-cycles/ui-read";
-import type {CycleReconciliation,CycleAuditEvent}
+import type {CycleReport,CycleAuditEvent}
   from "@/lib/settlement-cycles/reconciliation";
 import type {CycleDispute} from "@/lib/settlement-cycles/disputes";
 
@@ -39,7 +39,7 @@ export function SettlementCycleOpsPanel({groupId,cycleId,userId,
     members:Member[];visibleSources:CycleSourceLine[];view?:"report"|"disputes"|"history";
 }){
   const base=`/api/groups/${groupId}/settlement-cycle/cycles/${cycleId}`;
-  const [report,setReport]=useState<CycleReconciliation|null>(null);
+  const [report,setReport]=useState<CycleReport|null>(null);
   const [audit,setAudit]=useState<Audit|null>(null);
   const [disputes,setDisputes]=useState<Disputes|null>(null);
   const [busy,setBusy]=useState(true);
@@ -58,7 +58,7 @@ export function SettlementCycleOpsPanel({groupId,cycleId,userId,
   const load=useCallback(async()=>{
     try{
       const [r,a,d]=await Promise.all([
-        request<CycleReconciliation>(base+"/reconciliation"),
+        request<CycleReport>(base+"/reconciliation"),
         request<Audit>(base+"/audit?page=1"),
         request<Disputes>(base+"/disputes"),
       ]);
@@ -118,7 +118,7 @@ export function SettlementCycleOpsPanel({groupId,cycleId,userId,
         onClick={()=>{setBusy(true);setRevision(n=>n+1);}}>Tải lại</button>
     </div>}
     {message&&<p role="status" className="rounded-xl bg-secondary p-3 text-sm">{message}</p>}
-    {view==="report"&&report&&<section aria-label="Báo cáo đối soát" className="space-y-3 rounded-3xl border bg-card p-4 sm:p-5">
+    {view==="report"&&report?.scope==="group"&&<section aria-label="Báo cáo đối soát" className="space-y-3 rounded-3xl border bg-card p-4 sm:p-5">
       <h3 className="font-semibold">Tổng kết</h3>
       <p className="text-xs text-muted-foreground">
         {report.sourceCount} khoản nợ trong kỳ.
@@ -157,6 +157,16 @@ export function SettlementCycleOpsPanel({groupId,cycleId,userId,
         <a className="inline-flex min-h-12 items-center justify-center rounded-xl border px-4 text-sm font-medium"
           href={base+"/export?kind=audit"}>Tải lịch sử (CSV)</a>
       </div>
+    </section>}
+    {view==="report"&&report?.scope==="personal"&&<section aria-label="Tổng kết của tôi" className="app-panel space-y-3">
+      <h3 className="font-semibold">Tổng kết của tôi</h3>
+      <p className="app-caption">{report.settlementCompletedAt?"Nhóm đã hoàn tất quyết toán.":"Nhóm chưa hoàn tất quyết toán."}</p>
+      <dl className="grid grid-cols-2 gap-2">
+        <div className="min-w-0 rounded-xl bg-secondary/60 p-3"><dt className="app-caption">Nợ gốc còn phải trả</dt><dd className="font-semibold">{money(report.owesMinor)}</dd></div>
+        <div className="min-w-0 rounded-xl bg-secondary/60 p-3"><dt className="app-caption">Nợ gốc còn được nhận</dt><dd className="font-semibold">{money(report.receivesMinor)}</dd></div>
+      </dl>
+      {report.pendingCashRequests>0&&<p className="app-caption">{report.pendingCashRequests} yêu cầu chờ xác nhận ({money(report.pendingTransferMinor)}).</p>}
+      <p className="app-caption">Đây là nợ gốc chưa bù trừ. Xem Trả nợ để biết số tiền thực tế cần chuyển hoặc nhận.</p>
     </section>}
     {view==="disputes"&&<section className="space-y-3 rounded-3xl border bg-card p-4 sm:p-5">
       <h3 className="font-semibold">Trao đổi về khoản nợ</h3>
@@ -203,8 +213,7 @@ export function SettlementCycleOpsPanel({groupId,cycleId,userId,
         <p className="text-xs font-semibold">{statusText[d.status]}</p>
         <p className="text-sm">{d.reason}</p>
         <p className="text-xs text-muted-foreground">
-          {label(d.reporterId)} gửi {date(d.createdAt)} ·
-          <code className="ml-1 break-all">{d.obligationId}</code>
+          {label(d.reporterId)} gửi {date(d.createdAt)}
         </p>
         <ol aria-label="Lịch sử phản hồi tranh chấp" className="space-y-2">
           {d.events.map(e=><li key={e.id} className="rounded-xl bg-secondary/60 p-3 text-sm">

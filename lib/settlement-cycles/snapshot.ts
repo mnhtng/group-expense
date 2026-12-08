@@ -201,6 +201,9 @@ export async function inspectCycleSnapshot(groupId:string,cycleId:string,
   const client=await pool.connect();
   try{
     await client.query("BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    const manager=await client.query(`SELECT 1 FROM groups g JOIN group_members m ON m.group_id=g.id AND m.user_id=$2 AND m.status='active'
+      WHERE g.id=$1 AND g.archived_at IS NULL AND (g.owner_id=$2 OR EXISTS(SELECT 1 FROM group_settlement_manager_grants gr WHERE gr.group_id=$1 AND gr.user_id=$2 AND gr.revoked_at IS NULL))`,[groupId,actorId]);
+    if(!manager.rowCount)throw fail(403,"Chỉ người quản lý kỳ được xem số liệu đối soát.");
     const res=await client.query<DbCycle>(selectCycle,[groupId,cycleId]);
     const c=res.rows[0];
     if(!c)throw fail(404,"Không tìm thấy kỳ.");
@@ -214,10 +217,7 @@ export async function inspectCycleSnapshot(groupId:string,cycleId:string,
     if(c.state!=="review")return null;
     const at=await client.query<{now:Date}>("SELECT clock_timestamp() AS now");
     const details=await readCanonical(client,c,at.rows[0].now);
-    // Authorize expanded details again inside the same snapshot.
-    const manager=await client.query(`SELECT 1 FROM groups g JOIN group_members m ON m.group_id=g.id AND m.user_id=$2 AND m.status=\'active\'
-      WHERE g.id=$1 AND g.archived_at IS NULL AND (g.owner_id=$2 OR EXISTS(SELECT 1 FROM group_settlement_manager_grants gr WHERE gr.group_id=$1 AND gr.user_id=$2 AND gr.revoked_at IS NULL))`,[groupId,actorId]);
-    const expanded=manager.rowCount?await reviewDetails(client,details.expenses,details.obligations):undefined;
+    const expanded=await reviewDetails(client,details.expenses,details.obligations);
     await client.query("COMMIT");
     return {...details.totals,cycleId,state:"review",previewOnly:true,
       lateExpenseCount:0,calculatedAt:at.rows[0].now.toISOString(),

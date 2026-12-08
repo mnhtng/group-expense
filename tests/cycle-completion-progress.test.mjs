@@ -26,8 +26,13 @@ test("progress checks pending requests, invoices and both bilateral blockers",()
   assert.match(projection,/g\.owner_id=\$3/);
   assert.match(projection,/gr\.revoked_at IS NULL/);
 });
-test("overview and repayment display progress but retain existing money-action gates",()=>{
-  assert.equal((page.match(/<SettlementCycleProgress /g)||[]).length,2);
+test("progress is a dedicated route, manager diagnostics remain protected and money gates stay intact",()=>{
+  assert.equal((page.match(/<SettlementCycleProgress /g)||[]).length,1);
+  assert.match(page,/view==="progress"&&/);
+  assert.match(page,/href=\{base\+"\?view=progress"\}/);
+  assert.match(page,/canManage=\{settings\.canManage\}/);
+  assert.match(panel,/if\(!canManage\)return <PersonalCycleStatus/);
+  assert.doesNotMatch(page,/aria-label="Trạng thái quyết toán"/);
   assert.match(page,/locked&&!selected\.settlementCompletedAt/);
   assert.match(page,/financialEngineEnabled=\{settings\.effectiveEnabled\}/);
   assert.match(panel,/Bạn đã hoàn tất công nợ/);
@@ -35,5 +40,10 @@ test("overview and repayment display progress but retain existing money-action g
   assert.match(panel,/Đang chờ xác nhận tiền/);
   assert.match(panel,/Vì sao kỳ chưa đóng/);
   assert.match(panel,/p\.ready\?/);
+  assert.match(projection,/AS "personalOwes"/);
+  assert.match(projection,/AS "personalReceives"/);
+  assert.match(projection,/AS "personalWaitingForMe"/);
+  assert.match(reconciliation,/scope:"personal"/);
+  assert.match(reconciliation,/if\(!canManage\)throw fail\(403,"Chỉ người quản lý kỳ được xuất/);
   assert.doesNotMatch(panel,/fetch\(|method:\s*["']POST/);
 });
