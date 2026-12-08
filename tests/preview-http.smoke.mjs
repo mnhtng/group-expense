@@ -1856,7 +1856,7 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
     assert.equal((await expenseRequest("GET",sc004Url,undefined,new Map()))
       .response.status,401);
     assert.equal((await expenseRequest("GET",sc004Url,undefined,thirdJar))
-      .response.status,200,"a member may inspect, but not lock");
+      .response.status,403,"a member without settlement delegation cannot inspect full snapshot");
     assert.equal((await expenseRequest("POST",sc004Url,{
       expectedVersion:2,requestKey:randomUUID(),expectedFingerprint:"a".repeat(64),
     },thirdJar)).response.status,403,"admin without delegation cannot lock");
@@ -2010,7 +2010,8 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
       expectedVersion:2,requestKey:randomUUID(),
       expectedFingerprint:sc004Reviewed.fingerprint,
     },jar)).response.status,409,"a second key cannot relock a frozen period");
-    const sc004Sealed=(await expenseRequest("GET",sc004Url,undefined,thirdJar)).body;
+    assert.equal((await expenseRequest("GET",sc004Url,undefined,thirdJar)).response.status,403);
+    const sc004Sealed=(await expenseRequest("GET",sc004Url,undefined,jar)).body;
     assert.equal(sc004Sealed.snapshot.state,"locked");
     assert.equal(sc004Sealed.snapshot.obligationCount,551);
     assert.equal(sc004Sealed.snapshot.pendingCashMinor,"10000");
