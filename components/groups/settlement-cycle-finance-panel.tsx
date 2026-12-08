@@ -380,7 +380,7 @@ function BatchCashPanel({groupId,cycleId,userId,people,enabled,serverRevision}:{
   },[url,userId,readKey]);
   const pay=async(p:BatchPairPreview)=>{
     const pair=p.debtorId+":"+p.creditorId+":"+p.fingerprint;
-    if(mutation.current||sending||loading||refreshing||loadedKey!==readKey||!enabled)return;
+    if(mutation.current||sending||loading||refreshing||loadedKey!==readKey||!enabled||(p.debtorId!==userId&&p.creditorId!==userId))return;
     mutation.current=true;
     if(key.current?.pair!==pair)key.current={pair,id:crypto.randomUUID()};
     setSending(pair);setError("");
@@ -399,8 +399,8 @@ function BatchCashPanel({groupId,cycleId,userId,people,enabled,serverRevision}:{
       setError(e instanceof Error?e.message:"Không tạo được khoản trả.");
     }finally{mutation.current=false;setSending(null);}
   };
-  return <section className="space-y-3 rounded-3xl border bg-card p-4">
-    <h2 className="text-base font-semibold">Trả tiền</h2>
+  return <section aria-label="Trả tiền của tôi" className="space-y-3 rounded-3xl border bg-card p-4">
+    <h2 className="text-base font-semibold">Trả tiền của tôi</h2>
     {created&&<p role="status" className="rounded-xl bg-secondary p-3 text-sm">
       Chờ người kia xác nhận ·
       {" "}<Link href={"/groups/"+groupId+"/settlements/"+created}
@@ -409,7 +409,7 @@ function BatchCashPanel({groupId,cycleId,userId,people,enabled,serverRevision}:{
     {loading&&<p role="status" className="text-sm text-muted-foreground">Đang tải…</p>}
     {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
     {!loading&&pairs.length===0&&<p className="text-sm text-muted-foreground">
-      Không còn khoản khả dụng để trả.
+      Bạn không còn khoản khả dụng để trả hoặc nhận.
     </p>}
     {!loading&&pairs.map(p=>{
       const copy=cashActionCopy(p.debtorId,p.creditorId,userId);
@@ -430,7 +430,7 @@ function BatchCashPanel({groupId,cycleId,userId,people,enabled,serverRevision}:{
         </button>
       </article>;
     })}
-    <Link href={"/groups/"+groupId+"/settlements"}
+    <Link href={"/groups/"+groupId+"/settlements?scope=personal"}
       className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">
       Lịch sử và khoản đang chờ
     </Link>
@@ -455,7 +455,7 @@ export function SettlementCycleFinancePanel({groupId,cycleId,
         counterparts={counterparts} people={people} enabled={financeReady&&bilateralEnabled} serverRevision={serverRevision}/>}
     {mode==="bilateral"&&bilateralEnabled&&counterparts.length===0&&
       <p className="rounded-xl bg-secondary p-3 text-sm">Chưa có người để bù nợ.</p>}
-    {mode==="cash"&&requestedEnabled&&<BatchCashPanel groupId={groupId}
+    {mode==="cash"&&requestedEnabled&&<BatchCashPanel key={currentUserId+":"+cycleId} groupId={groupId}
       cycleId={cycleId} userId={currentUserId} people={people} enabled={financeReady} serverRevision={serverRevision}/>}
   </div>;
 }

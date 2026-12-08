@@ -397,6 +397,17 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     assert.equal(delegatedPage.status,200,delegatedPage.text);
     assert.match(delegatedPage.text,/aria-label="Công nợ toàn nhóm"/);
     for(const manager of [a,b]){
+      const cashPath=root.replace('/api','')+'/cycles/'+cycleId+'?view=settle&mode=cash';
+      const mine=await req('GET',cashPath,undefined,manager);
+      assert.equal(mine.status,200,mine.text);
+      assert.match(mine.text,/aria-label="Trả tiền của tôi"/);
+      assert.match(mine.text,/aria-label="Phạm vi trả tiền"/);
+      assert.doesNotMatch(mine.text,/aria-label="Trả tiền toàn nhóm"/);
+      const allCash=await req('GET',cashPath+'&scope=all',undefined,manager);
+      assert.equal(allCash.status,200,allCash.text);
+      assert.match(allCash.text,/aria-label="Trả tiền toàn nhóm"/);
+      assert.doesNotMatch(allCash.text,/aria-label="Trả tiền của tôi"/);
+      assert.match(allCash.text,/Không xác nhận thay thành viên/);
       const full=await req("GET",root.replace("/api","")+"/cycles/"+cycleId+"?view=progress",undefined,manager);
       assert.equal(full.status,200,full.text);
       assert.match(full.text,/aria-label="Tiến độ khoản nợ"/);
@@ -411,6 +422,11 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
       assert.equal(memberPage.status,200,memberPage.text);
       assert.doesNotMatch(memberPage.text,/aria-label="Công nợ toàn nhóm"|aria-label="Phạm vi bù nợ"/);
       assert.match(memberPage.text,/aria-label="Bù nợ của tôi"/);
+      const cashPage=await req("GET",root.replace("/api","")+"/cycles/"+cycleId+"?view=settle&mode=cash&scope=all",undefined,ordinary);
+      assert.equal(cashPage.status,200,cashPage.text);
+      assert.match(cashPage.text,/aria-label="Trả tiền của tôi"/);
+      assert.doesNotMatch(cashPage.text,/aria-label="Trả tiền toàn nhóm"|aria-label="Phạm vi trả tiền"/);
+      assert.ok(cashPage.text.includes("settlements?scope=personal"));
       const personalCash=await req("GET",repayUrl,undefined,ordinary);
       assert.equal(personalCash.status,200,personalCash.text);
       assert.ok(personalCash.body.pairs.every(p=>p.debtorId===ordinary.id||p.creditorId===ordinary.id));
