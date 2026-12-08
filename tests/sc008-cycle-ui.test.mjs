@@ -129,3 +129,21 @@ test("cycle history separates durable completion and restricts drafts at every r
   assert.ok(manage.includes('const activeCycles=cycles.filter(c=>!c.settlementCompletedAt)'));
   assert.ok(manage.includes('activeCycles.map(cycle=>'));
 });
+
+
+test("personal bilateral selector and cash preview never reveal unrelated pairs to ordinary members",()=>{
+  const ui=read("components/groups/settlement-cycle-finance-panel.tsx");
+  const page=read("app/(app)/groups/[groupId]/cycles/[cycleId]/page.tsx");
+  const cash=read("lib/settlement-cycles/repayments.ts");
+  const bilateral=read("lib/settlement-cycles/proposals.ts");
+  assert.ok(ui.includes('aria-label="Bù nợ của tôi"'));
+  assert.ok(ui.includes('cards.map(({member})=><option'));
+  assert.ok(!ui.includes('counterparts.map(x=><option'));
+  assert.ok(ui.includes('partyAId:me,partyBId:member.id'));
+  assert.ok(page.includes('mode==="bilateral"&&settings.canManage&&q.scope==="all"'));
+  assert.ok(cash.includes('AND ($3::boolean OR src.debtor_id=$4 OR src.creditor_id=$4)'));
+  assert.ok(cash.includes('allowed.rows[0].canManage,actorId'));
+  assert.ok(cash.includes('gr.revoked_at IS NULL'));
+  assert.ok(cash.includes('actorId!==input.debtorId&&actorId!==input.creditorId'));
+  assert.ok(bilateral.includes('if(actorId!==low&&actorId!==high)throw err(403'));
+});

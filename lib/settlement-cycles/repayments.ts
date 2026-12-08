@@ -155,14 +155,20 @@ export async function listCycleBatchRepayments(groupId:string,cycleId:string,
   const client=await pool.connect();
   try{
     await client.query("BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
-    const allowed=await client.query(
-      `SELECT 1 FROM groups g
+    const allowed=await client.query<{canManage:boolean}>(
+      `SELECT (g.owner_id=$2 OR EXISTS(
+          SELECT 1 FROM group_settlement_manager_grants gr
+          WHERE gr.group_id=g.id AND gr.user_id=$2 AND gr.revoked_at IS NULL
+        )) AS "canManage" FROM groups g
         JOIN group_members m ON m.group_id=g.id AND m.user_id=$2
           AND m.status='active'
         WHERE g.id=$1 AND g.archived_at IS NULL`,[groupId,actorId]);
     if(!allowed.rowCount)throw err(404,"Không tìm thấy nhóm.");
     await cycleGate(client,groupId,cycleId,false);
-    const r=await sourceRows(client,cycleId,groupId);
+    // Restrict raw rows before generating previews; client filtering is not authorization.
+    const r=(await client.query<CashRow>(sourceSql+
+      " AND ($3::boolean OR src.debtor_id=$4 OR src.creditor_id=$4) ORDER BY o.id",
+      [cycleId,groupId,allowed.rows[0].canManage,actorId])).rows;
     const unique=new Map<string,{debtorId:string;creditorId:string}>();
     for(const row of r){
       const key=JSON.stringify([row.debtorId,row.creditorId]);

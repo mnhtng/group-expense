@@ -316,6 +316,16 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
     assert.equal(oneWay.body.cashStatus.remainingMinor,'6000');
     const repayUrl=cycles+'/'+cycleId+'/repayments';
     const available=await req('GET',repayUrl,undefined,fourth);
+    assert.equal(available.status,200,available.text);
+    assert.ok(available.body.pairs.length>0);
+    assert.ok(available.body.pairs.every(p=>p.debtorId===fourth.id||p.creditorId===fourth.id),
+      'ordinary member must not receive other cash pairs from API');
+    const ownerCashView=await req('GET',repayUrl,undefined,a);
+    assert.equal(ownerCashView.status,200,ownerCashView.text);
+    assert.ok(ownerCashView.body.pairs.some(p=>p.debtorId!==fourth.id&&p.creditorId!==fourth.id),
+      'manager can read pairs outside this member scope');
+    const unrelatedPreview=await req('GET',proposals+'?partyAId='+encodeURIComponent(a.id)+'&partyBId='+encodeURIComponent(third.id),undefined,fourth);
+    assert.equal(unrelatedPreview.status,403,'member cannot read another pair by changing query parameters');
     const onePair=available.body.pairs.find(p=>p.debtorId===fourth.id&&p.creditorId===a.id);
     assert.equal(onePair.availableMinor,'6000');
     // Receiver can initiate a fresh claim; a rejected request must remain terminal.
@@ -399,7 +409,11 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
       assert.equal((await req('GET',settings,undefined,ordinary)).body.canManage,false);
       const memberPage=await req('GET',root.replace('/api','')+'/cycles/'+cycleId+'?view=settle&scope=all',undefined,ordinary);
       assert.equal(memberPage.status,200,memberPage.text);
-      assert.doesNotMatch(memberPage.text,/aria-label="Công nợ toàn nhóm"/);
+      assert.doesNotMatch(memberPage.text,/aria-label="Công nợ toàn nhóm"|aria-label="Phạm vi bù nợ"/);
+      assert.match(memberPage.text,/aria-label="Bù nợ của tôi"/);
+      const personalCash=await req("GET",repayUrl,undefined,ordinary);
+      assert.equal(personalCash.status,200,personalCash.text);
+      assert.ok(personalCash.body.pairs.every(p=>p.debtorId===ordinary.id||p.creditorId===ordinary.id));
       const detail=root.replace("/api","")+"/cycles/"+cycleId;
       const personalProgress=await req("GET",detail+"?view=progress",undefined,ordinary);
       assert.equal(personalProgress.status,200,personalProgress.text);

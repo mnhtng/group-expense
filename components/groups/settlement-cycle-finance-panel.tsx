@@ -272,23 +272,25 @@ function BilateralPairList({groupId,cycleId,me,counterparts,people,enabled,serve
     setFeedback(message??"");setBusy(true);setRevision(v=>v+1);
     startTransition(()=>router.refresh());
   };
-  const visible=quickOther?cards.filter(x=>x.member.id===quickOther):cards;
-  return <div className="space-y-3">
+  // Only actual personal debt/history pairs belong in the selector, not the group roster.
+  const selectedOther=cards.some(x=>x.member.id===quickOther)?quickOther:"";
+  const visible=selectedOther?cards.filter(x=>x.member.id===selectedOther):cards;
+  return <div role="region" aria-label="Bù nợ của tôi" className="space-y-3">
     {feedback&&<p role="status" className="rounded-xl bg-secondary p-3 text-sm">{feedback}</p>}
     <label htmlFor="cycle-pair-member" className="block text-sm font-medium">Chọn người</label>
-    <select id="cycle-pair-member" value={quickOther} disabled={mutating||refreshing}
+    <select id="cycle-pair-member" value={selectedOther} disabled={locked||cards.length===0}
       onChange={e=>{setQuickOther(e.target.value);setSelected(e.target.value||null);}}
       style={{height:"48px",minHeight:"48px"}}
       className="h-12 min-h-12 w-full rounded-xl border bg-background px-3 text-base">
       <option value="">Tất cả</option>
-      {counterparts.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}
+      {cards.map(({member})=><option key={member.id} value={member.id}>{member.name}</option>)}
     </select>
     {(busy||refreshing||loadedKey!==readKey)&&<p role="status" className="text-sm text-muted-foreground">Đang tải công nợ… Bạn có thể chọn người; thao tác thanh toán sẽ mở khi dữ liệu đã đồng bộ.</p>}
     {!busy&&failed>0&&<p role="alert" className="text-sm">
       Không tải được {failed} cặp. <button type="button" className="underline" onClick={()=>refresh()}>Thử lại</button>
     </p>}
     {!locked&&visible.length===0&&failed===0&&<p className="rounded-xl bg-secondary p-3 text-sm">
-      {quickOther?"Không có công nợ với người này.":"Không còn cặp công nợ trong kỳ."}
+      {selectedOther?"Không có công nợ với người này.":"Bạn không còn cặp công nợ trong kỳ."}
     </p>}
     {visible.map(({member,preview})=>{
       const s=summarizeBilateralPreview(preview),other=member.id,open=selected===other;
@@ -449,7 +451,7 @@ export function SettlementCycleFinancePanel({groupId,cycleId,
       Nhóm chưa bật bù nợ.
     </p>}
     {mode==="bilateral"&&bilateralEnabled&&counterparts.length>0&&
-      <BilateralPairList groupId={groupId} cycleId={cycleId} me={currentUserId}
+      <BilateralPairList key={currentUserId} groupId={groupId} cycleId={cycleId} me={currentUserId}
         counterparts={counterparts} people={people} enabled={financeReady&&bilateralEnabled} serverRevision={serverRevision}/>}
     {mode==="bilateral"&&bilateralEnabled&&counterparts.length===0&&
       <p className="rounded-xl bg-secondary p-3 text-sm">Chưa có người để bù nợ.</p>}
