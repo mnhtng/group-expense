@@ -17,7 +17,7 @@ test("Safari Mac guide requires Safari 17 and does not misidentify Chromium", ()
   assert.match(installGuide(env(`${mac} Version/17.0 Safari/605.1.15`)), /macOS Sonoma 14.*Add to Dock/);
   assert.equal(installGuide(env(`${mac} Version/16.4 Safari/605.1.15`)), null);
   for (const browser of ["Chrome/150.0", "Chromium/150.0", "Edg/150.0", "OPR/130.0"]) {
-    assert.equal(installGuide(env(`${mac} ${browser} Version/17.0 Safari/605.1.15`)), null);
+    assert.doesNotMatch(installGuide(env(`${mac} ${browser} Version/17.0 Safari/605.1.15`)), /Add to Dock/);
   }
 });
 
@@ -37,8 +37,10 @@ test("embedded mobile browsers guide users to an external browser first", () => 
   assert.match(installGuide(env("Mozilla/5.0 (Android 15) Zalo")), /Mở bằng Chrome/);
 });
 
-test("native prompt browsers and unknown browsers do not get speculative manual guides", () => {
-  for (const ua of ["", "UnknownBrowser", "Mozilla/5.0 (Android 15) Chrome/150.0 Safari/537.36", "Mozilla/5.0 (Windows NT 10.0) Chrome/150.0 Edg/150.0 Safari/537.36", "Mozilla/5.0 (Linux; Android 15) SamsungBrowser/30.0 Chrome/150.0 Safari/537.36"]) {
-    assert.equal(installGuide(env(ua)), null);
-  }
+test("Chromium manual fallback is available without native prompt", () => {
+  assert.match(installGuide(env("Mozilla/5.0 (Android 15) Chrome/150.0 Safari/537.36")), /Thêm vào Màn hình chính.*Cài đặt/);
+  assert.match(installGuide(env("Mozilla/5.0 (Macintosh) Chrome/150.0 Safari/537.36")), /Install page as app/);
+  assert.match(installGuide(env("Mozilla/5.0 (Windows NT 10.0) Chrome/150.0 Edg/150.0 Safari/537.36")), /Trong Edge/);
+  assert.match(installGuide(env("Mozilla/5.0 (Linux; Android 15) SamsungBrowser/30.0 Chrome/150.0 Safari/537.36")), /Samsung Internet/);
+  for (const ua of ["", "UnknownBrowser"]) assert.equal(installGuide(env(ua)), null);
 });
