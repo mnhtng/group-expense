@@ -7,7 +7,8 @@ import {getSettlementCycleById} from "@/lib/settlement-cycles/lifecycle";
 import {readCycleSources} from "@/lib/settlement-cycles/ui-read";
 import {readCycleProgress} from "@/lib/settlement-cycles/reconciliation";
 import {AutomaticZeroReconciliation} from "@/components/groups/automatic-zero-reconciliation";
-import {ManagedCyclePairs} from "@/components/groups/managed-cycle-pairs";
+import {ManagedCyclePairs,ManagedCycleCash} from "@/components/groups/managed-cycle-pairs";
+import {listCycleBatchRepayments} from "@/lib/settlement-cycles/repayments";
 import {SettlementCycleProgress} from "@/components/groups/settlement-cycle-progress";
 import {formatDateDMY,formatDateTimeDMY} from "@/lib/date-format";
 import {addCalendarDays} from "@/lib/settlement-cycles/calendar";
@@ -28,6 +29,7 @@ export default async function CycleDetailPage({params,searchParams}:{
   const [group,members,settings,selected]=await Promise.all([getGroupDetails(groupId,user.id),listMembers(groupId,user.id),getSettlementSettings(groupId,user.id),getSettlementCycleById(groupId,cycleId,user.id)]);
   if(!group||!selected)notFound();
   const locked=selected.state==="locked",base=`/groups/${groupId}/cycles/${cycleId}`;
+  if(!locked&&!settings.canManage)notFound();
   if((view==="snapshot"||view==="late")&&!settings.canManage)notFound();
   if(view==="progress"&&!locked)notFound();
   const source=locked&&["sources","check"].includes(view)?await readCycleSources(groupId,selected,user.id,page):null;
@@ -36,10 +38,15 @@ export default async function CycleDetailPage({params,searchParams}:{
   const people=members.filter(x=>x.id!==user.id).map(x=>({id:x.id,name:x.name}));
   const me=members.find(x=>x.id===user.id)?.name??"Bạn";
   const mode=q.mode==="cash"?"cash":"bilateral";
-  const groupScope=mode==="bilateral"&&settings.canManage&&q.scope==="all";
+  const groupScope=settings.canManage&&q.scope==="all";
+  const settleBase=base+"?view=settle";
+  const modeBase=settleBase+(mode==="cash"?"&mode=cash":"");
+  const scopeSuffix=groupScope?"&scope=all":"";
+  const managedCash=locked&&view==="settle"&&!selected.settlementCompletedAt&&mode==="cash"&&groupScope
+    ?await listCycleBatchRepayments(groupId,cycleId,user.id).catch(()=>null):null;
   const panel=q.panel==="disputes"||q.panel==="history"?q.panel:"report";
   return <main className="app-page space-y-6">
-    <PageHeader title={!settings.canManage&&view==="sources"?"Khoản của tôi":titles[view]} context={group.name} backHref={view==="overview"?`/groups/${groupId}/cycles`:base} backLabel={view==="overview"?"Các kỳ":"Quyết toán"}/>
+    <PageHeader title={!settings.canManage&&view==="sources"?"Khoản của tôi":titles[view]} context={group.name} backHref={view==="overview"?`/groups/${groupId}/cycles?tab=${selected.settlementCompletedAt?"completed":"active"}`:base} backLabel={view==="overview"?"Các kỳ":"Quyết toán"}/>
     <div className="space-y-1"><p className="font-medium">{formatDateDMY(selected.periodStart)} – {formatDateDMY(addCalendarDays(selected.periodEnd,-1))}</p>
       <p className="app-caption">{selected.settlementCompletedAt?"Hoàn tất quyết toán":locked?"Đã chốt số liệu":selected.state==="review"?"Chờ kiểm tra":"Đang mở"}</p></div>
     {locked&&view==="settle"&&!selected.settlementCompletedAt&&!settings.effectiveEnabled&&<p className="app-caption">Chưa thể thanh toán theo kỳ. Vui lòng liên hệ người quản lý nhóm.</p>}
@@ -88,7 +95,7 @@ export default async function CycleDetailPage({params,searchParams}:{
         <p className="app-caption">Kỳ đang mở. Bù nợ và Trả tiền theo kỳ chỉ mở sau khi kỳ được kiểm tra và chốt số liệu.</p>
         <ActionLink href={`/groups/${groupId}`}>Xem khoản chi</ActionLink>
       </section>}
-      {settings.canManage&&<ActionLink secondary href={`/groups/${groupId}/manage?section=periods#cycle-${cycleId}`}>
+      {settings.canManage&&!selected.settlementCompletedAt&&<ActionLink secondary href={`/groups/${groupId}/manage?section=periods#cycle-${cycleId}`}>
         {locked?"Quản lý kỳ":selected.source==="manual"?"Sửa hoặc xóa kỳ":"Hủy kỳ chưa chốt"}
       </ActionLink>}
     </>}
@@ -101,9 +108,9 @@ export default async function CycleDetailPage({params,searchParams}:{
         <ActionLink documentNavigation href={base+"?view=check"}>{settings.canManage?"Xem tổng kết kỳ":"Xem tổng kết của tôi"}</ActionLink>
       </section>}
     {locked&&view==="settle"&&!selected.settlementCompletedAt&&<>
-      <SegmentedNav documentNavigation label="Cách trả nợ" items={[{href:base+"?view=settle",label:"Bù nợ",active:mode==="bilateral"},{href:base+"?view=settle&mode=cash",label:"Trả tiền",active:mode==="cash"}]}/>
-      {mode==="bilateral"&&settings.canManage&&<SegmentedNav documentNavigation label="Phạm vi bù nợ" items={[{href:base+"?view=settle",label:"Của tôi",active:!groupScope},{href:base+"?view=settle&scope=all",label:"Toàn nhóm",active:groupScope}]}/>}
-      {groupScope?(progress?<ManagedCyclePairs pairs={progress.managedPairs}/>:<p role="alert">Không tải được công nợ toàn nhóm.</p>):<SettlementCycleFinancePanel groupId={groupId} cycleId={cycleId} currentUserId={user.id} currentUserName={me} counterparts={people} serverRevision={createHash("sha256").update(JSON.stringify({progress,enabled:settings.effectiveEnabled})).digest("hex")}
+      <SegmentedNav documentNavigation label="Cách trả nợ" items={[{href:settleBase+scopeSuffix,label:"Bù nợ",active:mode==="bilateral"},{href:settleBase+"&mode=cash"+scopeSuffix,label:"Trả tiền",active:mode==="cash"}]}/>
+      {settings.canManage&&<SegmentedNav documentNavigation label={mode==="cash"?"Phạm vi trả tiền":"Phạm vi bù nợ"} items={[{href:modeBase,label:"Của tôi",active:!groupScope},{href:modeBase+"&scope=all",label:"Toàn nhóm",active:groupScope}]}/>}
+      {groupScope?(mode==="cash"?(managedCash?<ManagedCycleCash pairs={managedCash.pairs} pending={progress?.pendingDetails.filter(row=>row.kind==="cash")??null} members={members.map(x=>({id:x.id,name:x.name}))} historyHref={`/groups/${groupId}/settlements`}/>:<p role="alert">Không tải được khoản trả tiền toàn nhóm.</p>):progress?<ManagedCyclePairs pairs={progress.managedPairs}/>:<p role="alert">Không tải được công nợ toàn nhóm.</p>):<SettlementCycleFinancePanel groupId={groupId} cycleId={cycleId} currentUserId={user.id} currentUserName={me} counterparts={people} serverRevision={createHash("sha256").update(JSON.stringify({progress,enabled:settings.effectiveEnabled})).digest("hex")}
         requestedEnabled={settings.requestedEnabled} bilateralEnabled={settings.requestedBilateralNetting} financialEngineEnabled={settings.effectiveEnabled} mode={mode}/>}
     </>}
     {locked&&view==="check"&&source&&<>

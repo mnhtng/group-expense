@@ -97,7 +97,10 @@ batch_amount     = SUM(available_o > 0 within ONE debtor->creditor pair)
 `GET /api/groups/:groupId/settlement-cycle/cycles/:cycleId/repayments`
 
 Returns `{pairs,enabled,scope:"one_cycle_one_direction"}` for any active
-group member. Each `pairs[]` item has
+group member. Ordinary members receive only pairs where they are the debtor or
+creditor. The owner and active delegated settlement managers can read all pairs;
+this never authorizes them to initiate or confirm another pair’s payment.
+Each `pairs[]` item has
 `{debtorId,creditorId,allocationCount,availableMinor,pendingMinor,fingerprint}`.
 Only directions with positive available money are returned.
 

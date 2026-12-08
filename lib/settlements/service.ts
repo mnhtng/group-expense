@@ -230,15 +230,15 @@ const selectSettlement=`
   WHERE EXISTS(SELECT 1 FROM group_members m
     WHERE m.group_id=s.group_id AND m.user_id=$1 AND m.status='active')
 `;
-export async function listGroupSettlements(groupId:string,actorId:string):Promise<SettlementRow[]|null> {
+export async function listGroupSettlements(groupId:string,actorId:string,personalOnly=false):Promise<SettlementRow[]|null> {
   if(!validUUID(groupId)) return null;
   const gate=await pool.query(
     `SELECT 1 FROM group_members m JOIN groups g ON g.id=m.group_id
      WHERE g.id=$1 AND m.user_id=$2 AND m.status='active' AND g.archived_at IS NULL`,[groupId,actorId]);
   if(!gate.rowCount)return null;
   const rows=await pool.query<SettlementRow>(
-    selectSettlement+" AND s.group_id=$2 ORDER BY (s.status='pending') DESC,s.created_at DESC LIMIT 150",
-    [actorId,groupId],
+    selectSettlement+" AND s.group_id=$2 AND (NOT $3::boolean OR s.debtor_id=$1 OR s.creditor_id=$1) ORDER BY (s.status='pending') DESC,s.created_at DESC LIMIT 150",
+    [actorId,groupId,personalOnly],
   );
   return rows.rows;
 }

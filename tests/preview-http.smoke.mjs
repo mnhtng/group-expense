@@ -1749,24 +1749,43 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
           headers:{authorization:`Bearer ${sc003CronSecret}`},
           signal:AbortSignal.timeout(20000),
         });
-        let pinned=false;
-        for(let attempt=0;attempt<50;attempt++){
-          const check=await pool.query(`SELECT 1 FROM pg_locks l
-            JOIN pg_stat_activity a ON a.pid=l.pid
-            WHERE l.locktype='advisory' AND l.classid=230010 AND l.objid=2026
-              AND l.granted AND a.state='idle in transaction'
-              AND a.xact_start IS NOT NULL`);
-          if(check.rowCount){pinned=true;break;}
+        // Acquiring the advisory lock precedes the separate audit INSERT.
+        // Observing the lock alone can race the INSERT's commit. Wait for
+        // the actual recurring relation wait AND the pinned transaction
+        // AND the committed running entry, without releasing the blocker.
+        let observed;
+        for(let attempt=0;attempt<100;attempt++){
+          const check=await pool.query(`SELECT
+            EXISTS(SELECT 1 FROM pg_locks l
+              JOIN pg_stat_activity a ON a.pid=l.pid
+              WHERE l.locktype='advisory' AND l.classid=230010 AND l.objid=2026
+                AND l.database=(SELECT oid FROM pg_database WHERE datname=current_database())
+                AND l.granted AND a.state='idle in transaction'
+                AND a.xact_start IS NOT NULL) AS pinned,
+            EXISTS(SELECT 1 FROM pg_locks l
+              WHERE l.locktype='relation' AND l.relation='recurring_expense_rules'::regclass
+                AND l.database=(SELECT oid FROM pg_database WHERE datname=current_database())
+                AND NOT l.granted) AS blocked,
+            (SELECT count(*)::int FROM settlement_cycle_operational_runs) AS total,
+            (SELECT count(*)::int FROM settlement_cycle_operational_runs
+              WHERE status='running') AS running`);
+          observed=check.rows[0];
+          if(observed.pinned&&observed.blocked&&observed.total===beforeBusy+1&&observed.running===1)break;
           await new Promise(resolve=>setTimeout(resolve,50));
         }
-        assert.equal(pinned,true,"Cron lock must be held inside a pinned transaction");
-        assert.equal((await pool.query(`SELECT count(*)::int AS n
-          FROM settlement_cycle_operational_runs`)).rows[0].n,beforeBusy+1,
-          "running audit must be committed while worker is blocked");
+        assert.equal(observed?.pinned,true,"Cron lock must be held inside a pinned transaction");
+        assert.equal(observed?.blocked,true,"Recurring scan must be waiting on the held relation lock");
+        assert.equal(observed?.total,beforeBusy+1,"running audit must be committed while worker is blocked");
+        assert.equal(observed?.running,1,"exactly one committed running audit must be visible");
         const busy=await fetch(`${origin}/api/internal/push-drain`,{
           headers:{authorization:`Bearer ${sc003CronSecret}`},
+          signal:AbortSignal.timeout(10000),
         });
         assert.equal(busy.status,202);
+        assert.equal((await busy.json()).status,"already-running");
+        assert.equal((await pool.query(`SELECT count(*)::int AS n
+          FROM settlement_cycle_operational_runs`)).rows[0].n,beforeBusy+1,
+          "overlapping worker must not create a second audit entry");
       }finally{
         await blockedScan.query("ROLLBACK");blockedScan.release();
         if(inFlight){
