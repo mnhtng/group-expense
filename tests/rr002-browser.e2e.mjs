@@ -1170,7 +1170,7 @@ async function scenario(engine,project,options,actors){
       await owner.page.goto(ORIGIN+detail+"?view=settle");
       // The new final cycle state suppresses another payment CTA and shows
       // a single clear read-only link to the report, not a third approval.
-      await owner.page.getByText('✓ Đã quyết toán xong!',{exact:true}).waitFor();
+      await owner.page.getByText('Đã quyết toán xong!',{exact:true}).waitFor();
       assert.equal(await owner.page.getByRole('button',{name:'Đã chuyển tiền',exact:true}).count(),0);
       const proof=await must(owner,'GET',apiFor(groupId,cycleId)+'/reconciliation');
       assert.ok(proof.settlementCompletedAt,'cycle completes on the second signature');

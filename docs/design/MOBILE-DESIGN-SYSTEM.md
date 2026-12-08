@@ -83,3 +83,12 @@ Nhãn phải nói rõ việc người dùng làm: Thêm khoản, Chọn người
 ## Kiểm chứng
 
 Xem [biên bản kiểm tra](MOBILE-REDESIGN-VERIFICATION.md). Bằng chứng trình duyệt dùng tài khoản và dữ liệu giả lập trên PostgreSQL local. Kiểm tra mô phỏng không thay thế nghiệm thu iPhone/Android thật, bàn phím hệ điều hành và PWA đã cài.
+
+
+## Icon system
+
+- Chỉ dùng `lucide-react` cho icon giao diện. Dùng `AppIcon` từ `components/ui/app-icon.tsx` cho tên icon ngữ nghĩa dùng chung; giữ named imports, không dùng dynamic icon loader.
+- Stroke width 1.75; navbar 24px, thẻ thông báo 18px, thao tác nhỏ 16–20px, tick trạng thái 14–16px.
+- Icon trang trí được ẩn với trình đọc màn hình; nút chỉ có icon phải giữ nhãn truy cập. Không dùng icon thay thế toàn bộ nhãn tài chính hoặc chỉ dùng màu để biểu thị trạng thái.
+- Logo, favicon, manifest PWA, QR code và biểu đồ không phải icon giao diện; không thay thế bằng Lucide.
+- Cấu hình shadcn `iconLibrary: lucide` để component sinh mới nhất quán.

@@ -10,7 +10,7 @@ Mobile-first PWA for group expenses, itemized receipts, traceable debts and
 ## Stack
 
 - Next.js 16.4.3 / React 19.3 / TypeScript / pnpm 10.17.1
-- Tailwind CSS 4, shadcn/ui, Base UI, Hugeicons
+- Tailwind CSS 4, shadcn/ui, Base UI, Lucide React
 - Planned: PostgreSQL + `pg` + parameterized SQL and versioned SQL migrations.
   **No ORM.**
 - Planned: long-lived database sessions and PWA notifications.

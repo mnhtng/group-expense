@@ -2,6 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {spawnSync} from "node:child_process";
+import {readdirSync} from "node:fs";
 import pg from "pg";
 
 const base="postgresql://test:test@localhost:5432/group_expense";
@@ -21,7 +22,10 @@ test("SC028 group-specific Financial Engine, independent emergency pause, safe d
       env:{...process.env,DATABASE_URL:base.replace(/group_expense$/,db),DATABASE_URL_DIRECT:""},
       encoding:"utf8",timeout:30000});
     assert.equal(run.status,0,run.stderr);
-    assert.equal((await owner.query("SELECT COUNT(*)::int AS n FROM schema_migrations")).rows[0].n,33);
+    const expectedMigrations=readdirSync(new URL("../db/migrations/",import.meta.url))
+      .filter(name=>/^\d+_[\w-]+\.sql$/.test(name)).sort();
+    const installed=await owner.query("SELECT filename FROM schema_migrations ORDER BY filename");
+    assert.deepEqual(installed.rows.map(row=>row.filename),expectedMigrations);
 
     await owner.query('INSERT INTO "user"(id,name,email) VALUES($1,$2,$3)',
       [actor,"SC028 group owner",actor+"@example.test"]);

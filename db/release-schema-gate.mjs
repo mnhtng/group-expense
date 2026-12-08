@@ -67,6 +67,15 @@ export async function checkReleaseSchema(client,expected,target){
       if(!proof?.trigger_ok||!proof.function_ok||!proof.proposal_ok)
         throw new GateError("SC033 physical schema proof failed.");
     }
+    if(expected.some(row=>row.filename==="034_notification_dismissal.sql")){
+      await client.query("SELECT dismissed_at FROM public.notifications LIMIT 0");
+      const {rows:[proof]}=await client.query(`SELECT
+        has_column_privilege(current_user,'public.notifications','dismissed_at','UPDATE') AS dismiss_ok,
+        EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.notifications'::regclass
+          AND conname='notifications_dismissed_requires_read' AND convalidated) AS constraint_ok`);
+      if(!proof?.dismiss_ok||!proof.constraint_ok)
+        throw new GateError("Notification dismissal schema or runtime permission proof failed.");
+    }
     await client.query("COMMIT");
   }catch(error){
     await client.query("ROLLBACK").catch(()=>{});

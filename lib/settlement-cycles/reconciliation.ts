@@ -295,17 +295,22 @@ export type ManagedCyclePair={lowId:string;highId:string;lowName:string;highName
   pendingCash:string;pendingCount:number;blocked:number};
 export type CyclePendingDetail={id:string;kind:"cash"|"bilateral";debtor:string;creditor:string;
   waitingFor:string;waitingForMe:boolean;amount:string};
-export type CycleProgress={ready:boolean;hasSnapshot:boolean;completed:boolean;
+export type CycleProgress={canViewGroupProgress:boolean;ready:boolean;hasSnapshot:boolean;completed:boolean;
   totalObligations:number;blockedObligations:number;missingBalances:number;
   outstanding:string;pendingAmount:string;pendingOneWay:string;pendingBilateral:string;available:string;
   totalInvoices:number;completedInvoices:number;disputes:number;proposals:number;
   pendingRequests:number;pendingCycleRepayments:number;personalDone:boolean;
   personalOwes:string;personalReceives:string;personalPendingAmount:string;personalPendingCount:number;personalWaitingForMe:number;
   pairs:CycleProgressPair[];pendingDetails:CyclePendingDetail[];managedPairs:ManagedCyclePair[]};
-export async function readCycleProgress(groupId:string,cycleId:string,actorId:string):Promise<CycleProgress>{
+export async function readCycleProgress(groupId:string,cycleId:string,actorId:string,allowAdminProgress=false):Promise<CycleProgress>{
   return withRead(groupId,cycleId,actorId,async(c,state)=>{
     if(state!=="locked")throw fail(409,"Chỉ xem tiến độ kỳ đã chốt.");
-    const result=await c.query<CycleProgress>(`WITH balances AS (
+    const result=await c.query<CycleProgress>(`WITH visibility AS (
+  SELECT (EXISTS(SELECT 1 FROM groups g WHERE g.id=$1 AND g.owner_id=$3)
+    OR EXISTS(SELECT 1 FROM group_settlement_manager_grants gr WHERE gr.group_id=$1 AND gr.user_id=$3 AND gr.revoked_at IS NULL)
+    OR ($4::boolean AND EXISTS(SELECT 1 FROM group_members m WHERE m.group_id=$1
+      AND m.user_id=$3 AND m.status='active' AND m.role='admin'))) AS allowed
+), balances AS (
   SELECT src.debtor_id,src.creditor_id,b.obligation_id,
     b.original_minor,b.outstanding_minor,b.pending_cash_minor,b.available_minor,b.confirmed_cash_minor,b.confirmed_setoff_minor,
     (b.obligation_id IS NULL OR b.outstanding_minor<>0 OR b.pending_cash_minor<>0
@@ -356,6 +361,7 @@ export async function readCycleProgress(groupId:string,cycleId:string,actorId:st
   FROM pending GROUP BY 1,2
 )
 SELECT
+  (SELECT allowed FROM visibility) AS "canViewGroupProgress",
   sc031_cycle_ready($1,$2) AS ready,
   EXISTS(SELECT 1 FROM group_settlement_cycle_snapshots WHERE group_id=$1 AND cycle_id=$2) AS "hasSnapshot",
   EXISTS(SELECT 1 FROM group_settlement_cycle_completions WHERE group_id=$1 AND cycle_id=$2) AS completed,
@@ -390,16 +396,14 @@ SELECT
     ORDER BY du.name,cu.name,p.debtor_id,p.creditor_id)
     FROM pairs p LEFT JOIN "user" du ON du.id=p.debtor_id LEFT JOIN "user" cu ON cu.id=p.creditor_id
     WHERE $3 IN (p.debtor_id,p.creditor_id)
-      OR EXISTS(SELECT 1 FROM groups g WHERE g.id=$1 AND g.owner_id=$3)
-      OR EXISTS(SELECT 1 FROM group_settlement_manager_grants gr WHERE gr.group_id=$1 AND gr.user_id=$3 AND gr.revoked_at IS NULL)),'[]'::jsonb) AS pairs,
+      OR (SELECT allowed FROM visibility)),'[]'::jsonb) AS pairs,
   coalesce((SELECT jsonb_agg(jsonb_build_object(
     'lowId',m.low_id,'highId',m.high_id,'lowName',coalesce(lu.name,'Thành viên'),'highName',coalesce(hu.name,'Thành viên'),
     'lowOwesHigh',m.forward,'highOwesLow',m.reverse,'cashPaid',m.cash_paid,'setoffAllocated',m.setoff_allocated,
     'blocked',m.blocked,'pendingCash',coalesce(pp.amount,'0'),'pendingCount',coalesce(pp.n,0)) ORDER BY m.blocked DESC,lu.name,hu.name,m.low_id,m.high_id)
     FROM managed_pairs m LEFT JOIN pending_pairs pp USING(low_id,high_id)
     LEFT JOIN "user" lu ON lu.id=m.low_id LEFT JOIN "user" hu ON hu.id=m.high_id
-    WHERE EXISTS(SELECT 1 FROM groups g WHERE g.id=$1 AND g.owner_id=$3)
-      OR EXISTS(SELECT 1 FROM group_settlement_manager_grants gr WHERE gr.group_id=$1 AND gr.user_id=$3 AND gr.revoked_at IS NULL)
+    WHERE (SELECT allowed FROM visibility)
   ),'[]'::jsonb) AS "managedPairs",
   coalesce((SELECT jsonb_agg(jsonb_build_object('id',p.id,'kind',p.kind,
     'debtor',coalesce(du.name,'Thành viên'),'creditor',coalesce(cu.name,'Thành viên'),
@@ -409,9 +413,8 @@ SELECT
     FROM pending p LEFT JOIN "user" du ON du.id=p.debtor_id LEFT JOIN "user" cu ON cu.id=p.creditor_id
     LEFT JOIN "user" wu ON wu.id=CASE WHEN p.initiated_by=p.debtor_id THEN p.creditor_id ELSE p.debtor_id END
     WHERE $3 IN (p.debtor_id,p.creditor_id)
-      OR EXISTS(SELECT 1 FROM groups g WHERE g.id=$1 AND g.owner_id=$3)
-      OR EXISTS(SELECT 1 FROM group_settlement_manager_grants gr WHERE gr.group_id=$1 AND gr.user_id=$3 AND gr.revoked_at IS NULL)
-  ),'[]'::jsonb) AS "pendingDetails"`,[groupId,cycleId,actorId]);
+      OR (SELECT allowed FROM visibility)
+  ),'[]'::jsonb) AS "pendingDetails"`,[groupId,cycleId,actorId,allowAdminProgress]);
     return result.rows[0];
   });
 }
