@@ -23,6 +23,7 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
   const baseRevision=JSON.stringify(initialCycles);
   const [listOverride,setListOverride]=useState<{base:string;cycles:CycleRecord[]}|null>(null);
   const cycles=listOverride?.base===baseRevision?listOverride.cycles:initialCycles;
+  const activeCycles=cycles.filter(c=>!c.settlementCompletedAt);
   const active=schedule.current;
   const today=(()=>{
     try{return currentLocalDate(active?.timeZone??"Asia/Ho_Chi_Minh");}
@@ -234,9 +235,11 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
             {busy?"Đang kiểm tra...":"Kiểm tra các kỳ đến hạn"}
           </button>}
         </div>}
-    {cycles.length>0&&<div className="space-y-3 border-t pt-4">
-      <h3 className="text-sm font-semibold">Các kỳ đã lưu ({cycles.length} gần nhất)</h3>
-      {cycles.map(cycle=><div key={cycle.id} id={`cycle-${cycle.id}`}
+    <div className="space-y-3 border-t pt-4">
+      <a href={`/groups/${groupId}/cycles?tab=completed`} className="app-action app-action-secondary">Xem kỳ đã hoàn tất</a>
+      <h3 className="text-sm font-semibold">Các kỳ chưa hoàn tất</h3>
+      {activeCycles.length===0&&<p className="app-caption">Không có kỳ cần quản lý trong danh sách gần nhất.</p>}
+      {activeCycles.map(cycle=><div key={cycle.id} id={`cycle-${cycle.id}`}
         className="scroll-mt-24 space-y-2 rounded-2xl border p-3 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="font-medium">
@@ -321,7 +324,7 @@ export function SettlementCycleLifecyclePanel({groupId,requestedEnabled,
             locked={cycle.state==="locked"}/>}
 
       </div>)}
-    </div>}
+    </div>
     {error&&<button type="button" disabled={busy||refreshing} className="min-h-11 rounded-xl border px-3 text-sm" onClick={()=>{if(mutation.current)return;mutation.current=true;setBusy(true);setError("");void synchronizeList().catch(e=>setError(e instanceof Error?e.message:"Không tải được danh sách kỳ.")).finally(()=>{mutation.current=false;setBusy(false);});}}>Tải lại danh sách kỳ</button>}
     {message&&<p role="status" className="text-sm text-muted-foreground">{message}</p>}
     {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}

@@ -28,6 +28,7 @@ export default async function CycleDetailPage({params,searchParams}:{
   const [group,members,settings,selected]=await Promise.all([getGroupDetails(groupId,user.id),listMembers(groupId,user.id),getSettlementSettings(groupId,user.id),getSettlementCycleById(groupId,cycleId,user.id)]);
   if(!group||!selected)notFound();
   const locked=selected.state==="locked",base=`/groups/${groupId}/cycles/${cycleId}`;
+  if(!locked&&!settings.canManage)notFound();
   if((view==="snapshot"||view==="late")&&!settings.canManage)notFound();
   if(view==="progress"&&!locked)notFound();
   const source=locked&&["sources","check"].includes(view)?await readCycleSources(groupId,selected,user.id,page):null;
@@ -39,7 +40,7 @@ export default async function CycleDetailPage({params,searchParams}:{
   const groupScope=mode==="bilateral"&&settings.canManage&&q.scope==="all";
   const panel=q.panel==="disputes"||q.panel==="history"?q.panel:"report";
   return <main className="app-page space-y-6">
-    <PageHeader title={!settings.canManage&&view==="sources"?"Khoản của tôi":titles[view]} context={group.name} backHref={view==="overview"?`/groups/${groupId}/cycles`:base} backLabel={view==="overview"?"Các kỳ":"Quyết toán"}/>
+    <PageHeader title={!settings.canManage&&view==="sources"?"Khoản của tôi":titles[view]} context={group.name} backHref={view==="overview"?`/groups/${groupId}/cycles?tab=${selected.settlementCompletedAt?"completed":"active"}`:base} backLabel={view==="overview"?"Các kỳ":"Quyết toán"}/>
     <div className="space-y-1"><p className="font-medium">{formatDateDMY(selected.periodStart)} – {formatDateDMY(addCalendarDays(selected.periodEnd,-1))}</p>
       <p className="app-caption">{selected.settlementCompletedAt?"Hoàn tất quyết toán":locked?"Đã chốt số liệu":selected.state==="review"?"Chờ kiểm tra":"Đang mở"}</p></div>
     {locked&&view==="settle"&&!selected.settlementCompletedAt&&!settings.effectiveEnabled&&<p className="app-caption">Chưa thể thanh toán theo kỳ. Vui lòng liên hệ người quản lý nhóm.</p>}
@@ -88,7 +89,7 @@ export default async function CycleDetailPage({params,searchParams}:{
         <p className="app-caption">Kỳ đang mở. Bù nợ và Trả tiền theo kỳ chỉ mở sau khi kỳ được kiểm tra và chốt số liệu.</p>
         <ActionLink href={`/groups/${groupId}`}>Xem khoản chi</ActionLink>
       </section>}
-      {settings.canManage&&<ActionLink secondary href={`/groups/${groupId}/manage?section=periods#cycle-${cycleId}`}>
+      {settings.canManage&&!selected.settlementCompletedAt&&<ActionLink secondary href={`/groups/${groupId}/manage?section=periods#cycle-${cycleId}`}>
         {locked?"Quản lý kỳ":selected.source==="manual"?"Sửa hoặc xóa kỳ":"Hủy kỳ chưa chốt"}
       </ActionLink>}
     </>}

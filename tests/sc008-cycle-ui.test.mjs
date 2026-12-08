@@ -107,3 +107,25 @@ test("SC-008 audits original late source without duplicating debt, only authoriz
   assert.match(service,/withAuthorizedCycleManager\(groupId,actorId/);
   assert.doesNotMatch(late,/amountMinor:|status:"confirmed"/);
 });
+
+
+test("cycle history separates durable completion and restricts drafts at every read boundary",()=>{
+  const life=read("lib/settlement-cycles/lifecycle.ts");
+  const list=read("app/(app)/groups/[groupId]/cycles/page.tsx");
+  const detail=read("app/(app)/groups/[groupId]/cycles/[cycleId]/page.tsx");
+  const manage=read("components/groups/settlement-cycle-lifecycle-panel.tsx");
+  assert.ok(life.includes("const visibility=permissions.canManage?\"\":\" AND state='locked'\""));
+  assert.ok(life.includes('tab==="completed"?completion:"NOT "+completion'));
+  assert.ok(life.includes("group_settlement_cycle_completions done"));
+  assert.ok(life.includes("BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"));
+  assert.equal(life.split("AND ($3::boolean OR state='locked')").length-1,2);
+  assert.ok(list.includes('listSettlementCycleHistoryPage(groupId,user.id,page,tab)'));
+  assert.ok(list.includes('label:"Đã hoàn tất"'));
+  assert.ok(list.includes('label:"Chưa hoàn tất"'));
+  assert.ok(list.includes('pageHref(records.page-1)'));
+  assert.ok(list.includes('pageHref(records.page+1)'));
+  assert.ok(detail.includes('if(!locked&&!settings.canManage)notFound()'));
+  assert.ok(detail.includes('selected.settlementCompletedAt?"completed":"active"'));
+  assert.ok(manage.includes('const activeCycles=cycles.filter(c=>!c.settlementCompletedAt)'));
+  assert.ok(manage.includes('activeCycles.map(cycle=>'));
+});
