@@ -38,7 +38,10 @@ function SignInForm() {
         {loading ? "Đang đăng nhập..." : "Đăng nhập"}
       </button>
     </form>
-    <Link href="/sign-up" className="underline">Tạo tài khoản</Link>
+    <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+      <Link href={"/sign-in/forgot-password?"+new URLSearchParams({returnTo:safeReturnTo(search.get("returnTo"))})} className="font-medium underline underline-offset-4">Quên mật khẩu?</Link>
+      <Link href="/sign-up" className="underline underline-offset-4">Tạo tài khoản</Link>
+    </div>
   </main>;
 }
 export default function SignInPage() { return <Suspense><SignInForm /></Suspense>; }
