@@ -34,7 +34,7 @@ export default async function CycleDetailPage({params,searchParams}:{
   if(view==="progress"&&!locked)notFound();
   const source=locked&&["sources","check"].includes(view)?await readCycleSources(groupId,selected,user.id,page):null;
   const progress=locked&&(["overview","progress"].includes(view)||(view==="settle"&&!selected.settlementCompletedAt))
-    ?await readCycleProgress(groupId,cycleId,user.id).catch(()=>null):null;
+    ?await readCycleProgress(groupId,cycleId,user.id,view==="progress").catch(()=>null):null;
   const people=members.filter(x=>x.id!==user.id).map(x=>({id:x.id,name:x.name}));
   const me=members.find(x=>x.id===user.id)?.name??"Bạn";
   const mode=q.mode==="cash"?"cash":"bilateral";

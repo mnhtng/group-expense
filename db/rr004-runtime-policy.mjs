@@ -39,7 +39,7 @@ export const COLUMN_UPDATES=Object.freeze({
   obligations:['voided_at'],settlements:['status','resolved_at','resolved_by'],
   group_settlement_bilateral_cash_intents:[
     'id','status','resolved_by','resolved_at','application_id','settlement_id'],
-  notifications:['read_at'],
+  notifications:['read_at','dismissed_at'],
 });
 const guardNames=['sc004_manifest_immutable','bn030_immutable_intent',
   'bn002_proposal_immutable',

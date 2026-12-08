@@ -87,7 +87,7 @@ export async function notificationList(userId: string, rawLimit: number, cursor?
       COALESCE(actor.name,'Hệ thống') AS "actorName",g.name AS "groupName"
      FROM notifications n LEFT JOIN "user" actor ON actor.id=n.actor_id
      JOIN groups g ON g.id=n.group_id
-     WHERE n.recipient_id=$1
+     WHERE n.recipient_id=$1 AND n.dismissed_at IS NULL
        AND ($2::uuid IS NULL OR (n.created_at,n.id) <
           (SELECT c.created_at,c.id FROM notifications c WHERE c.id=$2 AND c.recipient_id=$1))
      ORDER BY n.created_at DESC,n.id DESC LIMIT $3`,
@@ -105,12 +105,19 @@ export async function markNotificationRead(userId:string,notificationId:string) 
   if(!uuid(notificationId))throw new NotificationInputError(404,"Không tìm thấy thông báo.");
   const r=await pool.query(
     `UPDATE notifications SET read_at=COALESCE(read_at,now())
-     WHERE id=$1 AND recipient_id=$2 RETURNING id`, [notificationId,userId]);
+     WHERE id=$1 AND recipient_id=$2 AND dismissed_at IS NULL RETURNING id`, [notificationId,userId]);
   if (!r.rowCount) throw new NotificationInputError(404,"Không tìm thấy thông báo.");
 }
 export async function markAllNotificationsRead(userId:string) {
   const r=await pool.query(
     `UPDATE notifications SET read_at=now()
      WHERE recipient_id=$1 AND read_at IS NULL`,[userId]);
+  return r.rowCount??0;
+}
+
+/** Hide only read entries owned by the actor, retaining event identities and audit rows. */
+export async function dismissReadNotifications(userId:string){
+  const r=await pool.query(`UPDATE notifications SET dismissed_at=clock_timestamp()
+    WHERE recipient_id=$1 AND read_at IS NOT NULL AND dismissed_at IS NULL`,[userId]);
   return r.rowCount??0;
 }

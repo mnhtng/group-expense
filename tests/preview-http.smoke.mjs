@@ -959,6 +959,28 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
       `${inboxUrl}?limit=1&cursor=${pageOne.nextCursor}`,undefined,otherJar)).body;
     assert.equal(pageTwo.notifications.length,1);
     assert.notEqual(pageTwo.notifications[0].id,pageOne.notifications[0].id);
+    // Dismiss only the actor's read inbox entries; keep durable event keys
+    // and all financial history. This test runs on disposable CI data.
+    const ownerInboxBefore=(await expenseRequest("GET",inboxUrl,undefined,jar)).body;
+    const otherInboxBefore=(await expenseRequest("GET",inboxUrl,undefined,otherJar)).body;
+    assert.equal((await expenseRequest("DELETE",inboxUrl+"/read",undefined,new Map())).response.status,401);
+    const cleared=await expenseRequest("DELETE",inboxUrl+"/read",undefined,otherJar);
+    assert.equal(cleared.response.status,200,JSON.stringify(cleared.body));
+    assert.equal(cleared.body.dismissed,otherInboxBefore.notifications.length);
+    assert.equal(cleared.body.unreadCount,0);
+    const afterClear=(await expenseRequest("GET",inboxUrl,undefined,otherJar)).body;
+    assert.equal(afterClear.notifications.length,0);
+    assert.equal(afterClear.nextCursor,null);
+    assert.equal((await expenseRequest("DELETE",inboxUrl+"/read",undefined,otherJar)).body.dismissed,0);
+    assert.deepEqual((await expenseRequest("GET",inboxUrl,undefined,jar)).body,ownerInboxBefore);
+    const retained=await pool.query("SELECT count(*)::int AS n FROM notifications WHERE id=ANY($1::uuid[]) AND dismissed_at IS NOT NULL",
+      [otherInboxBefore.notifications.map(n=>n.id)]);
+    assert.equal(retained.rows[0].n,otherInboxBefore.notifications.length);
+    const mixedClear=await expenseRequest("DELETE",inboxUrl+"/read",undefined,jar);
+    assert.equal(mixedClear.response.status,200);
+    const remaining=(await expenseRequest("GET",inboxUrl,undefined,jar)).body;
+    assert.deepEqual(remaining.notifications.map(n=>n.id),ownerInboxBefore.notifications.filter(n=>!n.readAt).map(n=>n.id));
+    assert.equal(remaining.unreadCount,ownerInboxBefore.unreadCount);
 
     assert.equal((await expenseRequest("PATCH",multiUrl,{action:"confirm"},jar)).response.status,409);
     const balances=(await expenseRequest("GET",debtEndpoint)).body.debts;

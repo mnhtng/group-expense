@@ -1,5 +1,6 @@
 import type {CycleProgress} from "@/lib/settlement-cycles/reconciliation";
 import {ActionLink} from "@/components/ui/app-screen";
+import {ManagedCyclePairs} from "@/components/groups/managed-cycle-pairs";
 
 const money=(v:string)=>new Intl.NumberFormat("vi-VN").format(BigInt(v))+" ₫";
 
@@ -29,7 +30,7 @@ export function PersonalCycleStatus({progress:p,base,enabled,detail=false}:{prog
 export function SettlementCycleProgress({progress:p,base,userId,enabled,canManage}:{
   progress:CycleProgress;base:string;userId:string;enabled:boolean;canManage:boolean;
 }){
-  if(!canManage)return <PersonalCycleStatus progress={p} base={base} enabled={enabled} detail/>;
+  if(!p.canViewGroupProgress)return <PersonalCycleStatus progress={p} base={base} enabled={enabled} detail/>;
   const settled=p.totalObligations-p.blockedObligations;
   const percent=p.totalObligations===0?100:Math.floor(settled*100/p.totalObligations);
   const complete=p.completed;
@@ -83,6 +84,7 @@ export function SettlementCycleProgress({progress:p,base,userId,enabled,canManag
         <p className="app-caption">Còn điều kiện đối soát chưa đạt. Cần kiểm tra tổng kết kỳ.</p>}
 
     </div>}
+    <ManagedCyclePairs pairs={p.managedPairs}/>
     {p.pairs.length>0&&<details className="rounded-xl border p-3">
       <summary className="cursor-pointer text-sm font-semibold">Các cặp còn công nợ ({p.pairs.length})</summary>
       <ul className="mt-3 divide-y">
@@ -110,6 +112,6 @@ export function SettlementCycleProgress({progress:p,base,userId,enabled,canManag
       </ul>
       {p.pendingDetails.length<pendingCount&&<p className="mt-2 app-caption">Các yêu cầu khác chỉ hiển thị chi tiết cho người liên quan và người quản lý kỳ.</p>}
     </details>}
-    <ActionLink documentNavigation secondary href={base+"?view=check"}>Xem tổng kết kỳ</ActionLink>
+    <ActionLink documentNavigation secondary href={base+"?view=check"}>{canManage?"Xem tổng kết kỳ":"Xem tổng kết của tôi"}</ActionLink>
   </section>;
 }

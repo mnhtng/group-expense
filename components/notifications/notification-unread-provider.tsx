@@ -8,7 +8,7 @@ export type Notification={
   readAt:string|null;createdAt:string;actorName:string;groupName:string;
 };
 type Feed={unread:number|null;rows:Notification[];nextCursor:string|null;busy:boolean;loadingMore:boolean;mutating:boolean;error:string;
-  refresh:()=>Promise<void>;loadMore:()=>Promise<void>;markRead:(id:string)=>Promise<boolean>;markAll:()=>Promise<boolean>};
+  refresh:()=>Promise<void>;loadMore:()=>Promise<void>;markRead:(id:string)=>Promise<boolean>;markAll:()=>Promise<boolean>;clearRead:()=>Promise<boolean>};
 const UnreadContext=createContext<Feed|null>(null);
 export function NotificationUnreadProvider({children}:{children:ReactNode}){
   const [unread,setUnread]=useState<number|null>(null);
@@ -91,7 +91,28 @@ export function NotificationUnreadProvider({children}:{children:ReactNode}){
   },[]);
   const markRead=useCallback((id:string)=>mark(id),[mark]);
   const markAll=useCallback(()=>mark(),[mark]);
-  return <UnreadContext.Provider value={{unread,rows,nextCursor,busy:busy||(inInbox&&!feedLoaded&&!error),loadingMore,mutating,error,refresh,loadMore,markRead,markAll}}>{children}</UnreadContext.Provider>;
+  const clearRead=useCallback(async()=>{
+    if(mutation.current)return false;
+    mutation.current=true;setMutating(true);
+    active.current?.abort();generation.current++;paging.current=false;setLoadingMore(false);
+    try{
+      const response=await fetch("/api/notifications/read",{method:"DELETE",credentials:"same-origin",cache:"no-store"});
+      if(!response.ok)throw Error("Không thể xóa thông báo đã đọc.");
+      const result=await response.json();
+      if(!Number.isSafeInteger(result.unreadCount)||result.unreadCount<0)
+        throw Error("Không thể xác minh số thông báo chưa đọc.");
+      setUnread(result.unreadCount);setError("");
+      // The previous cursor may belong to a hidden entry. Reset and reload
+      // the first page rather than merging dismissed entries back into it.
+      loadedOlder.current=false;setNextCursor(null);setRows([]);setBusy(true);
+      await request(undefined,true);
+      return true;
+    }catch(e){
+      setError(e instanceof Error?e.message:"Không thể xóa thông báo đã đọc.");
+      return false;
+    }finally{mutation.current=false;setMutating(false);}
+  },[request]);
+  return <UnreadContext.Provider value={{unread,rows,nextCursor,busy:busy||(inInbox&&!feedLoaded&&!error),loadingMore,mutating,error,refresh,loadMore,markRead,markAll,clearRead}}>{children}</UnreadContext.Provider>;
 }
 export function useNotificationUnread(){
   const value=useContext(UnreadContext);
