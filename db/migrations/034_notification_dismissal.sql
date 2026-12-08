@@ -19,5 +19,5 @@ BEGIN
     EXECUTE format('GRANT UPDATE (dismissed_at) ON TABLE %s TO %I',
       'notifications'::regclass,role_name);
   END LOOP;
-END
+END;
 $grant$;
