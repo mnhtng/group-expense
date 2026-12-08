@@ -1,0 +1,25 @@
+name: OTP dependency lock verification
+on:
+  pull_request:
+    branches: [develop]
+    paths: ['.github/workflows/otp-lock-verification.yml']
+permissions:
+  contents: read
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.17.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Resolve pinned Nodemailer from registry without scripts
+        run: |
+          npm view nodemailer@10.6.4 version dist.integrity engines dependencies --json
+          pnpm add nodemailer@10.6.4 --save-exact --lockfile-only --ignore-scripts
+          git diff -- package.json pnpm-lock.yaml
