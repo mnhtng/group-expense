@@ -147,7 +147,7 @@ async function summary(c:PoolClient,groupId:string,cycleId:string){
   return r.rows[0];
 }
 export async function readCycleReconciliation(groupId:string,cycleId:string,actorId:string):Promise<CycleReport>{
-  return withRead(groupId,cycleId,actorId,async(c,state,canManage)=>{
+  return withRead<CycleReport>(groupId,cycleId,actorId,async(c,state,canManage)=>{
     if(!canManage){
       // The member report exposes only own directions and actual pending
       // transfer requests; never group diagnostics or unrelated pairs.
