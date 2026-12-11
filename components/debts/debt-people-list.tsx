@@ -16,9 +16,9 @@ export function DebtPeopleList({rows}:{rows:SummaryRow[]}){
     <AppIcon name="next" className="shrink-0 size-5 text-muted-foreground"/>
   </Link>)}</GroupedList>;
 }
-export function DebtPagination({page,hasNext,href}:{page:number;hasNext:boolean;href:(page:number)=>string}){
+export function DebtPagination({page,hasNext,href,label="Phân trang công nợ"}:{page:number;hasNext:boolean;href:(page:number)=>string;label?:string}){
   if(page===1&&!hasNext)return null;
-  return <nav aria-label="Phân trang công nợ" className="flex flex-wrap items-center justify-between gap-2 text-sm">
+  return <nav aria-label={label} className="flex flex-wrap items-center justify-between gap-2 text-sm">
     {page>1?<Link href={href(page-1)} className="app-action app-action-secondary">Trang trước</Link>:<span/>}
     <span className="app-caption">Trang {page}</span>
     {hasNext&&page<100000?<Link href={href(page+1)} className="app-action app-action-secondary">Trang sau</Link>:<span/>}

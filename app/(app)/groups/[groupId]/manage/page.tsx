@@ -44,7 +44,7 @@ export default async function ManageGroupPage({params,searchParams}:{
       action={section==="members"&&canManage?<ActionLink href={manage+"?section=invite"}>Mời</ActionLink>:undefined}/>
     {!section&&<GroupedList>
       <NavigationRow href={manage+"?section=members"} title="Thành viên" value={String(members.length)} icon="groups"/>
-      <NavigationRow href={base+"/cycles"} title="Danh sách kỳ quyết toán" icon="wallet"/>
+      <NavigationRow href={base+"/cycles"} title="Quyết toán" icon="wallet"/>
       <NavigationRow href={base+"/recurring"} title="Chi định kỳ" icon="repeat"/>
       {settings.canManage&&<NavigationRow href={manage+"?section=cycle"} title="Cài đặt quyết toán" icon="calendar"/>}
       {canManage&&<NavigationRow href={manage+"?section=rename"} title="Thông tin nhóm" icon="settings"/>}

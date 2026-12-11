@@ -81,7 +81,7 @@ export function InstallSettings(){
   if(!state)return null;
   return <section className="app-panel space-y-3" aria-label="Cài ứng dụng trên thiết bị">
     <h2 className="font-semibold">Cài ứng dụng</h2>
-    {state.installed?<p className="app-caption">Bạn đang sử dụng Group Expense dưới dạng ứng dụng.</p>:
+    {state.installed?<p className="app-caption">Đã cài ứng dụng trên thiết bị này.</p>:
       !state.secure?<p className="app-caption">Cần kết nối HTTPS để cài ứng dụng.</p>:<>
         <p className="app-caption">Mở Group Expense trực tiếp từ màn hình chính hoặc máy tính.</p>
         <button type="button" className="app-action" disabled={state.busy} onClick={()=>void install()}
