@@ -1,9 +1,10 @@
 import Link from "next/link";
-import {PageHeader} from "@/components/ui/app-screen";
+import {PageHeader,SegmentedNav} from "@/components/ui/app-screen";
 import { formatDateTimeDMY } from "@/lib/date-format";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth/session";
 import { getGroupDetails } from "@/lib/groups/service";
+import {getGroupFinancialReadAccess} from "@/lib/groups/financial-read";
 import { listGroupSettlements } from "@/lib/settlements/service";
 
 const vnd = (n: string) => new Intl.NumberFormat("vi-VN").format(BigInt(n)) + " ₫";
@@ -12,14 +13,20 @@ const labels = { pending: "Chờ xác nhận", confirmed: "Đã hoàn tất",
 
 export default async function SettlementsPage({ params, searchParams }: { params: Promise<{ groupId: string }>; searchParams:Promise<{scope?:string}> }) {
   const { groupId } = await params;
-  const personalOnly=(await searchParams).scope==="personal";
+  const requestedScope=(await searchParams).scope;
   const user = await requireUser();
-  const [group, settlements] = await Promise.all([
-    getGroupDetails(groupId, user.id), listGroupSettlements(groupId, user.id, personalOnly),
-  ]);
-  if (!group || !settlements) notFound();
+  const [group,access]=await Promise.all([getGroupDetails(groupId,user.id),getGroupFinancialReadAccess(groupId,user.id)]);
+  if(!group||!access)notFound();
+  const personalOnly=requestedScope!=="all"||!access.canViewAll;
+  const settlements=await listGroupSettlements(groupId, user.id, personalOnly);
+  if(!settlements)notFound();
+  const base=`/groups/${groupId}/settlements`;
   return <main className="app-page space-y-4">
     <PageHeader title={personalOnly?"Lịch sử trả tiền của tôi":"Lịch sử trả tiền"} context={group.name} backHref={`/groups/${groupId}/debts`} backLabel="Công nợ"/>
+    {access.canViewAll&&<SegmentedNav label="Phạm vi lịch sử trả tiền" items={[
+      {href:base,label:"Của tôi",active:personalOnly},
+      {href:base+"?scope=all",label:"Cả nhóm",active:!personalOnly},
+    ]}/>}
     <p className="text-sm text-muted-foreground">{settlements.length} giao dịch</p>
     {settlements.length === 0 &&
       <p className="rounded-xl border p-5 text-sm text-muted-foreground">Chưa có giao dịch.</p>}

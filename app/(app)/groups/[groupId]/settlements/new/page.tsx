@@ -9,7 +9,7 @@ export default async function NewSettlementPage({params}:{params:Promise<{groupI
   const {groupId}=await params;
   const user=await requireUser();
   const [group,debts]=await Promise.all([
-    getGroupDetails(groupId,user.id),listGroupDebts(groupId,user.id),
+    getGroupDetails(groupId,user.id),listGroupDebts(groupId,user.id,true),
   ]);
   if(!group||!debts)notFound();
   const pairs=new Map<string,{key:string;label:string;debts:typeof debts}>();
