@@ -1172,14 +1172,24 @@ async function scenario(engine,project,options,actors){
     const activated=await toggleOwnerEngine(beforeActivation,true);
     assert.equal(activated.enabled,true);
     try{
+      const pairRegion=user=>user.page.getByRole("region",{name:"Bù nợ của tôi",exact:true});
+      // The parent selector stays disabled through mutation, React transition
+      // and the refreshed pair reads (loadedKey !== readKey). A POST response
+      // alone is NOT a client-side navigation/refresh completion signal.
+      const readySelector=user=>pairRegion(user).locator('select[id="cycle-pair-member"]:enabled');
+      const waitPairReady=async user=>{
+        await readySelector(user).waitFor();
+        assert.equal(await readySelector(user).count(),1,"exactly one ready personal pair selector");
+      };
       const openPair=async(user,counterparty)=>{
         await user.page.goto(ORIGIN+detail+"?view=settle");
         assert.equal((await must(user,'GET','/api/groups/'+groupId+'/settlement-cycle/settings')).effectiveEnabled,true);
-        await user.page.getByLabel('Chọn người').selectOption({label:counterparty.name});
+        await waitPairReady(user);
+        await readySelector(user).selectOption({value:counterparty.id});
       };
       const pairCashPath=apiFor(groupId,cycleId)+'/pair-cash';
       const cashTap=async(user,label)=>{
-        const button=user.page.getByRole('button',{name:label,exact:true});
+        const button=pairRegion(user).getByRole('button',{name:label,exact:true});
         await button.waitFor();
         const response=await observeBrowserPost(user.page,pairCashPath,()=>button.click());
         assert.equal(response.status(),200,'signed money attestation must POST exactly once');
@@ -1189,7 +1199,15 @@ async function scenario(engine,project,options,actors){
       const first=await cashTap(owner,'Đã nhận tiền');
       assert.equal(first.state,'pending','one side cannot discharge either debt');
       assert.ok(BigInt(first.amountMinor)>0n,'the cycle has an actual cash difference');
+      const expectedPendingMoney=new Intl.NumberFormat("vi-VN").format(BigInt(first.amountMinor))+" ₫";
+      // First prove the initiating browser applied the committed response,
+      // including the fresh pending amount. Then wait for all pair reads
+      // and the router.refresh transition to settle before leaving the page.
+      await pairRegion(owner).getByText("Đã gửi yêu cầu mới. Chờ bên đối ứng xác nhận.",{exact:true}).waitFor();
+      await pairRegion(owner).getByText("Chờ xác nhận · "+expectedPendingMoney,{exact:true}).waitFor();
+      await waitPairReady(owner);
       const beforeSecond=await originalBalance(groupId);
+      assert.deepEqual(beforeSecond,startingMoney,"first attestation must leave original ledger and payment entries unchanged");
       assert.equal(beforeSecond.noncash_docs,0);
       assert.equal(beforeSecond.cash_requests,0);
       const pending=await pool.query(
@@ -1199,17 +1217,24 @@ async function scenario(engine,project,options,actors){
       // UX-03 separates the personal pair card from manager-only progress.
       // Verify the same pending intent in both surfaces, without granting
       // the ordinary member access to the manager's diagnostic list.
-      await owner.page.goto(ORIGIN+detail+"?view=progress");
-      const pendingProgress=owner.page.getByRole("region",{name:"Tiến độ quyết toán",exact:true});
-      const pendingDetails=pendingProgress.locator("summary:visible").filter({hasText:/^Thanh toán chờ xác nhận \(1\)$/});
-      await pendingDetails.click();
-      await pendingProgress.getByText("Yêu cầu bù nợ đang chờ chưa làm giảm công nợ gốc.",{exact:true}).waitFor();
-      assert.equal(await pendingProgress.getByText("Yêu cầu thanh toán đang chờ xác nhận chưa làm giảm công nợ gốc.",{exact:true}).count(),0);
+      // Read the manager projection in another signed tab. In particular,
+      // WebKit can interrupt page.goto on the mutation tab if a streamed
+      // refresh commits the old URL at the same time. Do not retry or ignore
+      // interrupted navigation; leave the mutation page intact.
+      const progressPage=await owner.context.newPage();
+      try{
+        await progressPage.goto(ORIGIN+detail+"?view=progress");
+        const pendingProgress=progressPage.getByRole("region",{name:"Tiến độ quyết toán",exact:true});
+        const pendingDetails=pendingProgress.locator("summary:visible").filter({hasText:/^Thanh toán chờ xác nhận \(1\)$/});
+        await pendingDetails.click();
+        await pendingProgress.getByText("Yêu cầu bù nợ đang chờ chưa làm giảm công nợ gốc.",{exact:true}).waitFor();
+        assert.equal(await pendingProgress.getByText("Yêu cầu thanh toán đang chờ xác nhận chưa làm giảm công nợ gốc.",{exact:true}).count(),0);
+        await noHorizontalOverflow(progressPage,project+" pending manager progress");
+      }finally{await progressPage.close();}
       await openPair(other,owner);
       const personalPair=other.page.getByRole("region",{name:"Bù nợ của tôi",exact:true});
       await personalPair.getByText("Công nợ chưa giảm vì khoản đang chờ.",{exact:true}).waitFor();
       await personalPair.getByText(owner.name+" đã báo thanh toán · Bạn kiểm tra và xác nhận",{exact:true}).waitFor();
-      const expectedPendingMoney=new Intl.NumberFormat("vi-VN").format(BigInt(first.amountMinor))+" ₫";
       await personalPair.getByText("Chờ xác nhận · "+expectedPendingMoney,{exact:true}).waitFor();
       assert.equal(await other.page.getByRole("region",{name:"Tiến độ quyết toán",exact:true}).count(),0);
       assert.deepEqual(await originalBalance(groupId),beforeSecond,"viewing pending intent cannot mutate financial entries");
@@ -1218,6 +1243,10 @@ async function scenario(engine,project,options,actors){
         'second actor attestation applies exact bilateral setoff and real cash atomically');
       assert.equal(second.amountMinor,first.amountMinor,
         'confirmed cash must equal the precise transfer the first actor saw');
+      // Wait for the actual confirmer's route to render the completed state;
+      // do not use a different actor's fresh page as proof of client refresh.
+      await other.page.getByText("Đã quyết toán xong!",{exact:true}).waitFor();
+      assert.equal(await other.page.getByRole("button",{name:"Đã chuyển tiền",exact:true}).count(),0);
       const intentResult=await pool.query(
         'SELECT status,application_id,settlement_id FROM group_settlement_bilateral_cash_intents WHERE group_id=$1',
         [groupId]);
