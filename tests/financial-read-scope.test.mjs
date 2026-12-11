@@ -20,8 +20,8 @@ test("UX-02 checks active membership and explicit owner/admin role on the server
 test("UX-02 defaults managers to personal scope and forged query parameters do not elevate members",()=>{
   const debts=read(g+"debts/page.tsx");
   const history=read(g+"settlements/page.tsx");
-  assert.ok(debts.includes('raw==="all"&&totals.canViewAll'));
-  assert.ok(debts.includes('totals.canViewAll?[{href:'));
+  assert.ok(debts.includes('raw==="all"&&access.canViewAll'));
+  assert.ok(debts.includes('access.canViewAll?[{href:'));
   assert.ok(history.includes('requestedScope!=="all"||!access.canViewAll'));
   assert.ok(history.includes('access.canViewAll&&<SegmentedNav'));
   assert.ok(read(g+"settlements/new/page.tsx").includes("listGroupDebts(groupId,user.id,true)"));

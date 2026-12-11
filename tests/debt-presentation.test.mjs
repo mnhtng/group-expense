@@ -7,6 +7,7 @@ const personal = source("app/(app)/debts/page.tsx");
 const group = source("app/(app)/groups/[groupId]/debts/page.tsx");
 const detail = source("app/(app)/groups/[groupId]/debts/[debtId]/page.tsx");
 const card = source("components/debts/debt-card.tsx");
+const people = source("components/debts/debt-people-list.tsx");
 const service = source("lib/debts/service.ts");
 const css = source("app/globals.css");
 const settlementList = source("app/(app)/groups/[groupId]/settlements/page.tsx");
@@ -26,12 +27,15 @@ test("money direction has consistent semantic tokens, signs and neutral third-pa
 });
 
 test("every personal obligation links to its own debt breakdown", () => {
-  assert.match(personal, /listPersonalDebtItems\(user\.id\)/);
-  assert.match(personal, /<DebtCard key=\{debt\.id\}/);
+  assert.match(personal, /listPersonalDebts\(user\.id\)/);
+  assert.match(personal, /listDebtPairPage\(user\.id/);
+  assert.match(personal, /<DebtPairItems/);
+  assert.match(people, /<DebtCard key=\{debt\.id\}/);
   assert.match(card, /\/groups\/\$\{debt\.groupId\}\/debts\/\$\{debt\.id\}/);
   assert.match(detail, /sources\.map/);
   assert.match(detail, /expenseTotalMinor/);
-  assert.match(group, /<DebtCard key=\{\w+\.id\}/);
+  assert.match(group, /listDebtPairPage\(user\.id/);
+  assert.match(group, /<DebtPairItems/);
   assert.match(service, /AND EXISTS \(SELECT 1 FROM group_members m/);
   assert.match(service, /bal\.outstanding_minor > 0/);
 });
