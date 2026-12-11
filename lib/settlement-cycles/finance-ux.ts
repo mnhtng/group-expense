@@ -86,7 +86,7 @@ export function pairHeadline(s:ReturnType<typeof summarizeBilateralPreview>,acto
   const hasPending=options.pendingIntent||options.pendingRequests||BigInt(s.pendingMinor)>0n||BigInt(s.confirmedCashPendingMinor)>0n;
   if(hasPending)return {label:"Chờ xác nhận",amount:options.pendingIntent?options.intentAmount??null:null,tone:"neutral",detail:"Công nợ chưa giảm vì khoản đang chờ."} as const;
   if(s.pairSettled)return {label:s.hasCashHistory?"Đã trả":"Không cần chuyển tiền",amount:s.hasCashHistory?s.cashPaidMinor:null,tone:"success",detail:null} as const;
-  if(s.zeroNetOffset&&!s.hasCompletedSetoff)return {label:"Dự kiến không cần chuyển tiền",amount:"0",tone:"neutral",detail:"Chờ hệ thống hoàn tất bù nợ."} as const;
+  if(s.zeroNetOffset&&!s.hasCompletedSetoff)return {label:"Dự kiến không cần chuyển tiền",amount:"0",tone:"neutral",detail:options.enabled?"Chưa ghi nhận bù nợ; hệ thống sẽ kiểm tra khi đủ điều kiện.":"Chưa mở thanh toán theo kỳ."} as const;
   const direction=s.canOffset&&!s.hasCompletedSetoff?s.debtorId:s.oneWay?s.remainingDebtorId:null;
   const recipient=s.canOffset&&!s.hasCompletedSetoff?s.creditorId:s.oneWay?s.remainingCreditorId:null;
   if(direction&&recipient&&(direction===actorId||recipient===actorId)){

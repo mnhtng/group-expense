@@ -20,7 +20,7 @@ import {SettlementLateInvoicePanel} from "@/components/groups/settlement-late-in
 import {SettlementCycleSourceList} from "@/components/groups/settlement-cycle-source-list";
 import {SettlementCycleOpsPanel} from "@/components/groups/settlement-cycle-ops-panel";
 import {ActionLink,GroupedList,NavigationRow,PageHeader,SegmentedNav,CycleViewLink} from "@/components/ui/app-screen";
-const titles={overview:"Quyết toán",progress:"Tiến độ quyết toán",sources:"Khoản trong kỳ",settle:"Trả nợ",check:"Kiểm tra & trao đổi",snapshot:"Số liệu đã chốt",late:"Khoản nhập muộn"};
+const titles={overview:"Quyết toán",progress:"Tiến độ quyết toán",sources:"Khoản trong kỳ",settle:"Thanh toán",check:"Kiểm tra & trao đổi",snapshot:"Số liệu đã chốt",late:"Khoản nhập muộn"};
 export default async function CycleDetailPage({params,searchParams}:{
   params:Promise<{groupId:string;cycleId:string}>;searchParams:Promise<{page?:string;view?:string;mode?:string;panel?:string;scope?:string}>;
 }){

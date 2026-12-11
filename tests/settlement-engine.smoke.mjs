@@ -411,6 +411,8 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
       const full=await req("GET",root.replace("/api","")+"/cycles/"+cycleId+"?view=progress",undefined,manager);
       assert.equal(full.status,200,full.text);
       assert.match(full.text,/aria-label="Tiến độ khoản nợ"/);
+      assert.match(full.text,/aria-label="Tiến độ thành viên"/);
+      assert.match(full.text,/Chi tiết đối soát/);
       assert.match(full.text,/Vì sao kỳ chưa đóng/);
       const report=await req("GET",cycles+"/"+cycleId+"/reconciliation",undefined,manager);
       assert.equal(report.status,200,report.text);assert.equal(report.body.scope,"group");
@@ -435,12 +437,13 @@ test('SC028 real signed HTTP: per-group owner activation, 2-party approval, emer
       assert.equal(personalProgress.status,200,personalProgress.text);
       if(ordinary.id===third.id){ // admin, without delegated settlement manager privileges
         assert.match(personalProgress.text,/aria-label="Tiến độ khoản nợ"/);
+        assert.match(personalProgress.text,/aria-label="Tiến độ thành viên"/);
         assert.match(personalProgress.text,/aria-label="Công nợ toàn nhóm"/);
         assert.match(personalProgress.text,/Vì sao kỳ chưa đóng/);
         assert.doesNotMatch(personalProgress.text,/aria-label="Công nợ của tôi"/);
       }else{
         assert.match(personalProgress.text,/aria-label="Công nợ của tôi"/);
-        assert.doesNotMatch(personalProgress.text,/aria-label="Tiến độ khoản nợ"|aria-label="Công nợ toàn nhóm"|Vì sao kỳ chưa đóng|Công nợ khả dụng \(gốc\)/);
+        assert.doesNotMatch(personalProgress.text,/aria-label="Tiến độ thành viên"|aria-label="Tiến độ khoản nợ"|aria-label="Công nợ toàn nhóm"|Vì sao kỳ chưa đóng|Công nợ khả dụng \(gốc\)/);
       }
       const personalReport=await req("GET",cycles+"/"+cycleId+"/reconciliation",undefined,ordinary);
       assert.equal(personalReport.status,200,personalReport.text);

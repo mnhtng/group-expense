@@ -21,7 +21,7 @@ export function PersonalCycleStatus({progress:p,base,enabled,detail=false}:{prog
         <div className="min-w-0 rounded-xl bg-secondary/60 p-3"><dt className="app-caption">Cần trả (trước bù nợ)</dt><dd className="font-semibold tabular-nums break-words">{money(p.personalOwes)}</dd></div>
         <div className="min-w-0 rounded-xl bg-secondary/60 p-3"><dt className="app-caption">Cần nhận (trước bù nợ)</dt><dd className="font-semibold tabular-nums break-words">{money(p.personalReceives)}</dd></div>
       </dl>
-      <p className="app-caption mt-2">Xem Trả nợ để biết số tiền thực tế cần chuyển hoặc nhận sau bù nợ.</p></details>
+      <p className="app-caption mt-2">Xem Thanh toán để biết số tiền thực tế cần chuyển hoặc nhận sau bù nợ.</p></details>
       {p.personalWaitingForMe>0?<p className="text-sm font-medium">{p.personalWaitingForMe} khoản chờ bạn xác nhận</p>:p.personalPendingCount>0?<p className="text-sm">{p.personalPendingCount} khoản chờ người còn lại xác nhận</p>:null}
       {enabled?<ActionLink documentNavigation href={base+"?view=settle"}>Xem khoản cần thanh toán</ActionLink>:<p className="app-caption">Chưa thể thanh toán theo kỳ. Vui lòng liên hệ người quản lý nhóm.</p>}
     </>}
@@ -54,7 +54,7 @@ export function SettlementCycleProgress({progress:p,base,userId,enabled,canManag
     <div className="space-y-1"><h2 className="text-base font-semibold">Tiến độ quyết toán</h2><p className="app-caption">{complete?"Nhóm đã hoàn tất quyết toán.":"Nhóm chưa hoàn tất quyết toán."}</p></div>
     <section aria-label="Tiến độ thành viên" className="space-y-3">
       {p.hasSnapshot?<><div><p className="text-sm text-muted-foreground">Người có công nợ hoặc việc cần xử lý trong kỳ</p>
-        <p className="text-2xl font-semibold tabular-nums">{members.done}/{members.total} đã hoàn tất</p></div>
+        {members.total>0&&<p className="text-2xl font-semibold tabular-nums">{members.done}/{members.total} đã hoàn tất</p>}</div>
         {members.total>0&&<progress aria-label="Tiến độ thành viên" max={members.total} value={members.done} className="h-2 w-full overflow-hidden rounded-full accent-emerald-600"/>}
         {members.open.length>0&&<div className="space-y-1"><h3 className="text-sm font-semibold">Cần xử lý</h3>
           <ul className="divide-y">{members.open.map(m=><li key={m.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2 text-sm"><strong className="break-words">{name(m.id,m.name)}</strong><span className="text-muted-foreground">{m.label}</span></li>)}</ul></div>}
