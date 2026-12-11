@@ -24,7 +24,7 @@ export default async function GroupsPage(){
           <span className="min-w-0 max-w-[48%] text-right text-sm tabular-nums [overflow-wrap:anywhere]">
             {money&&money.pay>0n&&<span className="block text-money-out"><span className="app-caption">Cần trả </span>{vnd(money.pay)}</span>}
             {money&&money.receive>0n&&<span className="block text-money-in"><span className="app-caption">Cần nhận </span>{vnd(money.receive)}</span>}
-            {(!money||(money.pay===0n&&money.receive===0n))&&<span className="app-caption">Không còn công nợ</span>}
+            {(!money||(money.pay===0n&&money.receive===0n))&&<span className="app-caption">Bạn không còn công nợ</span>}
           </span><AppIcon name="next" size={20} className="text-muted-foreground"/>
         </Link>})}
       </GroupedList>}

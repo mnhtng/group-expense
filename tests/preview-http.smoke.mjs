@@ -2096,7 +2096,8 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
     assert.match(ux04First,/Trang sau/);
     const ux05BulkPage=await ux04Page("/groups/"+sc003Group+"?invoices=all",otherJar);
     assert.match(ux05BulkPage,/Trang sau/);
-    assert.match(ux05BulkPage,/650[.\s]000|651[.\s]000/,"uncapped group totals include the bulk fixture");
+    const ux05Expected=(await pool.query("SELECT coalesce(sum(total_minor),0)::text AS total FROM expenses WHERE group_id=$1 AND deleted_at IS NULL",[sc003Group])).rows[0].total;
+    assert.ok(ux05BulkPage.includes(new Intl.NumberFormat("vi-VN").format(BigInt(ux05Expected))),"group total must include all valid expenses, not just the first page");
     const ux05BulkLast=await ux04Page("/groups/"+sc003Group+"?invoices=all&page=6",otherJar);
     assert.match(ux05BulkLast,/Trang trước/);
     const ux04LastPage=Math.ceil(ux04Pair.obligationCount/50);

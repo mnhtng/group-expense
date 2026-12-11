@@ -37,7 +37,7 @@ export default async function GroupPage({params,searchParams}:{
       {href:base,label:"Chưa chốt",active:filter==="active"},
       {href:base+"?invoices=completed",label:"Đã chốt",active:filter==="completed"},
     ]}/>
-    {expenses.length===0?<EmptyState>{filter==="completed"?"Chưa có khoản đã chốt.":"Chưa có khoản chi."}</EmptyState>:
+    {expenses.length===0?<EmptyState>{page>1?"Không có khoản chi trên trang này.":filter==="completed"?"Chưa có khoản đã chốt.":"Chưa có khoản chi."}</EmptyState>:
       <GroupedList label="Danh sách khoản chi">{expenses.map(invoice=>{
         const pending=BigInt(invoice.pendingMinor)>0n;
         const paid=BigInt(invoice.remainingMinor)===0n&&!pending;
