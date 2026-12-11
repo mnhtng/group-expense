@@ -79,3 +79,22 @@ export function cashActionCopy(debtorId:string,creditorId:string,actorId:string)
     relation:"Bạn cần thu",
   };
 }
+
+/** Display only. Never recompute netting or treat an unconfirmed transfer as paid. */
+export function pairHeadline(s:ReturnType<typeof summarizeBilateralPreview>,actorId:string,
+  options:{pendingIntent:boolean;pendingRequests:boolean;intentAmount?:string|null;enabled:boolean;writable:boolean;stale:boolean}){
+  const hasPending=options.pendingIntent||options.pendingRequests||BigInt(s.pendingMinor)>0n||BigInt(s.confirmedCashPendingMinor)>0n;
+  if(hasPending)return {label:"Chờ xác nhận",amount:options.pendingIntent?options.intentAmount??null:null,tone:"neutral",detail:"Công nợ chưa giảm vì khoản đang chờ."} as const;
+  if(s.pairSettled)return {label:s.hasCashHistory?"Đã trả":"Không cần chuyển tiền",amount:s.hasCashHistory?s.cashPaidMinor:null,tone:"success",detail:null} as const;
+  if(s.zeroNetOffset&&!s.hasCompletedSetoff)return {label:"Dự kiến không cần chuyển tiền",amount:"0",tone:"neutral",detail:"Chờ hệ thống hoàn tất bù nợ."} as const;
+  const direction=s.canOffset&&!s.hasCompletedSetoff?s.debtorId:s.oneWay?s.remainingDebtorId:null;
+  const recipient=s.canOffset&&!s.hasCompletedSetoff?s.creditorId:s.oneWay?s.remainingCreditorId:null;
+  if(direction&&recipient&&(direction===actorId||recipient===actorId)){
+    const outgoing=direction===actorId;
+    const actionable=options.enabled&&options.writable&&!options.stale;
+    return {label:(actionable?"Bạn cần ":"Dự kiến ")+(outgoing?"trả":"nhận"),
+      amount:s.canOffset&&!s.hasCompletedSetoff?s.residualMinor:s.remainingDueMinor,
+      tone:outgoing?"out":"in",detail:s.canOffset&&!s.hasCompletedSetoff?"Sau bù nợ":null} as const;
+  }
+  return {label:"Còn nợ",amount:s.remainingDueMinor,tone:"neutral",detail:"Xem từng khoản để kiểm tra."} as const;
+}

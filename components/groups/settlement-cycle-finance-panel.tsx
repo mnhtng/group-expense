@@ -7,7 +7,7 @@ import {useRouter} from "next/navigation";
 import {useEffect,useRef,useState,useTransition} from "react";
 import type {BilateralProposalPreview} from "@/lib/settlement-cycles/proposals";
 import type {BatchPairPreview} from "@/lib/settlement-cycles/repayments";
-import {summarizeBilateralPreview,cashActionCopy} from "@/lib/settlement-cycles/finance-ux";
+import {summarizeBilateralPreview,cashActionCopy,pairHeadline} from "@/lib/settlement-cycles/finance-ux";
 
 type Member={id:string;name:string};
 type PairCard={member:Member;preview:BilateralProposalPreview};
@@ -133,10 +133,7 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,refreshing,serverR
        p.pairSettled?"Không cần chuyển tiền":"Chưa ghi nhận tiền trả"}
     </p>}
     {!completed&&p.canOffset&&<>
-      <p className="text-sm text-muted-foreground">
-        Cấn trừ {money(p.offsetMinor)} mỗi chiều
-      </p>
-      <div className="flex items-center justify-between gap-2 rounded-xl bg-secondary/60 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-secondary/60 p-3">
         <span className="text-sm">
           {netDebtor&&netCreditor
             ?name(netDebtor)+" trả "+name(netCreditor)
@@ -144,6 +141,7 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,refreshing,serverR
         </span>
         <strong className="text-base tabular-nums">{money(p.residualMinor)}</strong>
       </div>
+      <p className="text-xs text-muted-foreground">Cấn trừ {money(p.offsetMinor)} mỗi chiều (dự kiến)</p>
       {p.zeroNetOffset&&<p className="text-sm text-muted-foreground">Không chuyển tiền. Hệ thống tự kiểm tra và cấn trừ công nợ bằng nhau khi đủ điều kiện.</p>}
       {!pending&&BigInt(p.pendingMinor)>0n&&<p className="text-sm text-muted-foreground">Hãy xử lý khoản thanh toán đang chờ trước khi bù nợ.</p>}
     </>}
@@ -295,6 +293,7 @@ function BilateralPairList({groupId,cycleId,me,counterparts,people,enabled,serve
     </p>}
     {visible.map(({member,preview})=>{
       const s=summarizeBilateralPreview(preview),other=member.id,open=selected===other;
+      const headline=pairHeadline(s,me,{pendingIntent:preview.cashIntent?.status==="pending",pendingRequests:preview.pendingCashRequests.length>0,intentAmount:preview.cashIntent?.amountMinor,enabled,writable:preview.writable,stale:preview.staleCurrent});
       return <article key={other}
         className={"rounded-2xl border p-3 "+(s.hasCompletedSetoff?"bg-secondary/20":"bg-card")}>
         <button type="button" aria-expanded={open}
@@ -315,31 +314,10 @@ function BilateralPairList({groupId,cycleId,me,counterparts,people,enabled,serve
                 :"Đã bù"}
             </span>}
           </span>
-          {s.hasCompletedSetoff&&<span className="block text-sm font-medium tabular-nums">
-            {BigInt(s.cashPaidMinor)>0n
-              ?"Đã trả "+money(s.cashPaidMinor)
-              :s.pairSettled?"Không cần chuyển tiền":"Chưa ghi nhận tiền trả"}
-          </span>}
-          {!s.hasCompletedSetoff&&s.canOffset&&
-            <span className="block text-base font-semibold tabular-nums">
-              {preview.cashIntent?.status==="pending"&&preview.cashIntent.amountMinor!=="0"?"Chờ xác nhận":
-               s.zeroNetOffset?"Bù trừ hết · Tự động đối soát":
-               "Cần chuyển "+money(s.residualMinor)}
-            </span>}
-          {!s.hasCompletedSetoff&&!s.canOffset&&<span className={"block text-sm font-semibold tabular-nums "+(s.pairSettled?"text-emerald-700 dark:text-emerald-300":"")}>{s.pairSettled?s.hasCashHistory?"Đã trả "+money(s.cashPaidMinor):"Không còn công nợ":s.oneWay?"Nợ một chiều · "+money(s.remainingDueMinor):"Còn nợ · "+money(s.remainingDueMinor)}</span>}
-          {!s.hasCompletedSetoff&&s.debtorId&&s.creditorId&&<span className="block text-sm text-muted-foreground">
-            Còn {name(s.debtorId)} trả {name(s.creditorId)} · {money(s.residualMinor)}
-          </span>}
-          {s.hasCompletedSetoff&&BigInt(s.remainingDueMinor)>0n&&
-            <span className="block text-sm text-muted-foreground">
-              {s.remainingDebtorId&&s.remainingCreditorId
-                ?"Còn "+name(s.remainingDebtorId)+" trả "+name(s.remainingCreditorId)
-                :"Công nợ còn lại"}
-              {" · "}{money(s.remainingDueMinor)}
-            </span>}
-          {BigInt(s.pendingMinor)>0n&&<span className="block text-xs text-amber-700 dark:text-amber-300">
-            {money(s.pendingMinor)} đang chờ
-          </span>}
+          <span className={"block text-base font-semibold tabular-nums break-words "+(headline.tone==="out"?"text-money-out":headline.tone==="in"?"text-money-in":headline.tone==="success"?"text-emerald-700 dark:text-emerald-300":"")}>
+            {headline.label}{headline.amount!==null?" · "+money(headline.amount):""}
+          </span>
+          {headline.detail&&<span className="block text-xs text-muted-foreground">{headline.detail}</span>}
           <span className="block text-xs font-medium text-primary">
             {open?"Thu gọn":s.hasCompletedSetoff||s.pairSettled?"Xem chi tiết":"Xem khoản trả"}
           </span>
