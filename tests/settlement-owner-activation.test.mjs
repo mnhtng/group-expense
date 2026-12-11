@@ -65,7 +65,7 @@ test("SC028 independent operator-only emergency stop serializes financial writer
   assert.match(migration(),/CREATE OR REPLACE FUNCTION public.sc025_control_guard/);
   assert.match(migration(),/ADD COLUMN emergency_paused boolean NOT NULL DEFAULT false/);
   assert.match(ui(),/view\.emergencyPaused/);
-  assert.match(ui(),/Bật Financial Engine cho nhóm/);
-  assert.match(ui(),/Tắt Financial Engine của nhóm/);
+  assert.match(ui(),/Mở thanh toán theo kỳ/);
+  assert.match(ui(),/Tắt thanh toán theo kỳ/);
   assert.match(ui(),/aria-label="Xác nhận thay đổi quyền thanh toán"/);
 });

@@ -76,7 +76,7 @@ export function SettlementCycleOpsPanel({groupId,cycleId,userId,
       await request(base+"/disputes",{obligationId:source,
         reason:reason.trim(),requestKey:key.current});
       setReason("");setSource("");setConsent(false);key.current=null;
-      setMessage("Đã mở tranh chấp cho đúng khoản nợ gốc. Người kia sẽ nhận thông báo.");
+      setMessage("Đã gửi trao đổi về khoản nợ. Người còn lại sẽ nhận thông báo.");
       setBusy(true);setRevision(n=>n+1);
     }catch(e){setError(e instanceof Error?e.message:"Không thể mở tranh chấp.");
       if(e&&typeof e==="object"&&"status" in e&&e.status===409)key.current=null;
@@ -132,7 +132,7 @@ export function SettlementCycleOpsPanel({groupId,cycleId,userId,
           ["Đang chờ xác nhận tiền",report.pendingTransferMinor],
           ["Nợ gốc giữ chỗ thanh toán",report.pendingCashMinor],
           ["Nợ còn lại",report.outstandingMinor],
-          ["Công nợ khả dụng (gốc)",report.availableMinor],
+          ["Số nợ gốc có thể thanh toán",report.availableMinor],
         ].map(([name,value])=><div key={name}
           className="min-w-0 space-y-1 rounded-xl bg-secondary/60 p-3">
           <dt className="text-xs text-muted-foreground">{name}</dt>
@@ -163,16 +163,16 @@ export function SettlementCycleOpsPanel({groupId,cycleId,userId,
       <h3 className="font-semibold">Tổng kết của tôi</h3>
       <p className="app-caption">{report.settlementCompletedAt?"Nhóm đã hoàn tất quyết toán.":"Nhóm chưa hoàn tất quyết toán."}</p>
       <dl className="grid grid-cols-2 gap-2">
-        <div className="min-w-0 rounded-xl bg-secondary/60 p-3"><dt className="app-caption">Nợ gốc còn phải trả</dt><dd className="font-semibold">{money(report.owesMinor)}</dd></div>
-        <div className="min-w-0 rounded-xl bg-secondary/60 p-3"><dt className="app-caption">Nợ gốc còn được nhận</dt><dd className="font-semibold">{money(report.receivesMinor)}</dd></div>
+        <div className="min-w-0 rounded-xl bg-secondary/60 p-3"><dt className="app-caption">Cần trả (trước bù nợ)</dt><dd className="font-semibold">{money(report.owesMinor)}</dd></div>
+        <div className="min-w-0 rounded-xl bg-secondary/60 p-3"><dt className="app-caption">Cần nhận (trước bù nợ)</dt><dd className="font-semibold">{money(report.receivesMinor)}</dd></div>
       </dl>
       {report.pendingCashRequests>0&&<p className="app-caption">{report.pendingCashRequests} yêu cầu chờ xác nhận ({money(report.pendingTransferMinor)}).</p>}
-      <p className="app-caption">Đây là nợ gốc chưa bù trừ. Xem Trả nợ để biết số tiền thực tế cần chuyển hoặc nhận.</p>
+      <p className="app-caption">Xem Trả nợ để biết số tiền thực tế cần chuyển hoặc nhận sau bù nợ.</p>
     </section>}
     {view==="disputes"&&<section className="space-y-3 rounded-3xl border bg-card p-4 sm:p-5">
       <h3 className="font-semibold">Trao đổi về khoản nợ</h3>
 
-      {report?.settlementCompletedAt&&<p className="text-sm text-muted-foreground">Kỳ đã hoàn tất. Tranh chấp và lịch sử chỉ còn để xem.</p>}
+      {report?.settlementCompletedAt&&<p className="text-sm text-muted-foreground">Kỳ đã hoàn tất. Bạn vẫn có thể xem trao đổi và lịch sử.</p>}
       {!report?.settlementCompletedAt&&mySources.length>0&&<div className="space-y-3 rounded-2xl border p-3">
         <label htmlFor="sc009-obligation" className="block text-sm font-medium">
           Chọn khoản nợ

@@ -49,10 +49,10 @@ export function SettlementOwnerEnginePanel({groupId,initial,requestedEnabled}:{
     className="space-y-3 rounded-3xl border bg-card p-5">
     <div className="space-y-1">
       <h2 id="owner-settlement-finance" className="text-base font-semibold">
-        Financial Engine của nhóm
+        Thanh toán theo kỳ
       </h2>
       <p className="text-sm text-muted-foreground">
-        Chỉ chủ nhóm được bật hoặc tắt bù nợ và thanh toán theo kỳ.
+        Chỉ trưởng nhóm được bật hoặc tắt bù nợ và thanh toán theo kỳ.
         Việc tắt không xóa các giao dịch đã hoàn tất.
       </p>
     </div>
@@ -61,10 +61,10 @@ export function SettlementOwnerEnginePanel({groupId,initial,requestedEnabled}:{
         {active?"Thanh toán đang hoạt động":view.enabled?
           (view.emergencyPaused?"Đã bật cho nhóm — hệ thống đang tạm dừng":"Đã bật cho nhóm — cài đặt quyết toán đang tắt"):"Thanh toán chưa hoạt động"}
       </p>
-      {!active&&requestedEnabled&&!view.emergencyPaused&&<p className="mt-1 text-muted-foreground">Cấu hình quyết toán vẫn được giữ. Bật Financial Engine để thanh toán, bù nợ và tự động đối soát các kỳ đã chốt.</p>}
+      {!active&&requestedEnabled&&!view.emergencyPaused&&<p className="mt-1 text-muted-foreground">Cấu hình quyết toán vẫn được giữ. Mở thanh toán theo kỳ để trả tiền, bù nợ và tự động kiểm tra các kỳ đã chốt.</p>}
       {view.emergencyPaused&&<p className="mt-1 text-muted-foreground">
         Hệ thống đang tạm dừng giao dịch tài chính để bảo vệ dữ liệu.
-        Chủ nhóm vẫn có thể tắt quyền của nhóm, nhưng không thể bỏ qua tạm dừng khẩn cấp.
+        Trưởng nhóm vẫn có thể tắt quyền của nhóm, nhưng không thể bỏ qua tạm dừng khẩn cấp.
       </p>}
       {!requestedEnabled&&<p className="mt-1 text-muted-foreground">
         Hãy bật và lưu Quyết toán ở phía trên trước khi mở thanh toán cho nhóm.
@@ -74,12 +74,12 @@ export function SettlementOwnerEnginePanel({groupId,initial,requestedEnabled}:{
       <button type="button" disabled={busy||refreshing||!canDisable}
         onClick={()=>setIntent(false)}
         className="min-h-11 rounded-xl border px-4 text-sm font-medium disabled:opacity-50">
-        Tắt Financial Engine của nhóm
+        Tắt thanh toán theo kỳ
       </button>
       :<button type="button" disabled={busy||refreshing||!canEnable}
         onClick={()=>setIntent(true)}
         className="min-h-11 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">
-        Bật Financial Engine cho nhóm
+        Mở thanh toán theo kỳ
       </button>}
     {intent!==null&&<div role="group" aria-label="Xác nhận thay đổi quyền thanh toán"
       className="space-y-2 rounded-xl border p-3">

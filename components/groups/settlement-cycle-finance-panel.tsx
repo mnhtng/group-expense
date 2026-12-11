@@ -149,7 +149,7 @@ function PairDetail({groupId,cycleId,me,member,people,enabled,refreshing,serverR
     </>}
     {!completed&&!p.canOffset&&!pending&&<div className="space-y-2">
       {p.pairSettled?<p className="text-sm font-semibold">{p.hasCashHistory?"Đã trả "+money(p.cashPaidMinor):"Không còn công nợ"}</p>:<>
-        <p className="text-sm text-muted-foreground">{p.oneWay?"Chỉ có nợ một chiều, không có khoản đối ứng để cấn trừ.":"Chưa có khoản bù trừ khả dụng."}</p>
+        <p className="text-sm text-muted-foreground">{p.oneWay?"Khoản này chỉ cần trả tiền, không có nợ để bù.":"Chưa có khoản có thể bù nợ."}</p>
         <p className="text-sm font-semibold">{p.remainingDebtorId&&p.remainingCreditorId?name(p.remainingDebtorId)+" trả "+name(p.remainingCreditorId)+" · ":"Còn nợ · "}{money(p.remainingDueMinor)}</p>
 
       </>}
@@ -288,7 +288,7 @@ function BilateralPairList({groupId,cycleId,me,counterparts,people,enabled,serve
     </select>
     {(busy||refreshing||loadedKey!==readKey)&&<p role="status" className="text-sm text-muted-foreground">Đang tải công nợ của bạn…</p>}
     {!busy&&failed>0&&<p role="alert" className="text-sm">
-      Không tải được {failed} cặp. <button type="button" className="underline" onClick={()=>refresh()}>Thử lại</button>
+      Không tải được một số khoản nợ ({failed}). <button type="button" className="underline" onClick={()=>refresh()}>Thử lại</button>
     </p>}
     {!locked&&visible.length===0&&failed===0&&<p className="rounded-xl bg-secondary p-3 text-sm">
       {selectedOther?"Không có công nợ với người này.":"Bạn không còn cặp công nợ trong kỳ."}

@@ -17,7 +17,7 @@ export default async function EditRecurringPage({params}:{
   ]);
   if(!group||!rule||rule.createdBy!==user.id)notFound();
   return <main className="app-page space-y-5">
-    <PageHeader title="Sửa chi cố định" backHref={`/groups/${groupId}/recurring/${ruleId}`} backLabel="Chi cố định"/>
+    <PageHeader title="Sửa chi định kỳ" backHref={`/groups/${groupId}/recurring/${ruleId}`} backLabel="Chi định kỳ"/>
     <ExpenseForm groupId={groupId} members={members} recurringMode recurringRule={rule}/>
   </main>;
 }

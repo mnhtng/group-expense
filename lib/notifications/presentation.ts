@@ -10,15 +10,15 @@ export function describeNotification(n:Notice):Spec & {amount:string|null;direct
   let s:Spec;
   switch(n.kind){
     case "settlement_requested":s=spec("Yêu cầu thanh toán","Cần xác nhận","transfer","attention");break;
-    case "settlement_confirmed":s=spec("Thanh toán thành công","Hai bên đã xác nhận","check","success");break;
+    case "settlement_confirmed":s=spec("Thanh toán hoàn tất","Hai bên đã xác nhận","check","success");break;
     case "settlement_rejected":s=spec("Thanh toán bị từ chối","Đã từ chối","cross","danger");break;
     case "settlement_cancelled":s=spec("Yêu cầu đã hủy","Đã hủy","cross","neutral");break;
-    case "cycle_review":s=spec("Kỳ chờ kiểm tra","Chờ rà soát","calendar","attention");break;
-    case "cycle_locked":s=spec("Kỳ đã chốt sổ","Đã chốt sổ","calendar","neutral");break;
+    case "cycle_review":s=spec("Kỳ chờ kiểm tra","Chờ kiểm tra","calendar","attention");break;
+    case "cycle_locked":s=spec("Kỳ đã chốt số liệu","Đã chốt số liệu","calendar","neutral");break;
     case "setoff_proposed":
       s=n.title==="Xác nhận tiền đã chuyển/nhận"
         ?spec("Xác nhận tiền bù nợ","Cần xác nhận","repeat","attention")
-        :spec("Đề xuất bù nợ","Chờ đồng thuận","repeat","attention");break;
+        :spec("Đề xuất bù nợ","Chờ xác nhận","repeat","attention");break;
     case "setoff_decision":
       // Distinguish historical decisions using the exact legacy producer copy.
       if(n.body==="Một bên đã đồng ý; còn cần đủ hai người.")s=spec("Cập nhật bù nợ","Một bên đã đồng ý","repeat","neutral");
@@ -29,11 +29,11 @@ export function describeNotification(n:Notice):Spec & {amount:string|null;direct
     case "setoff_applied":
       s=n.title==="Đã tự động bù trừ 0đ"
         ?spec("Tự động bù nợ","0đ chuyển tiền","repeat","success")
-        :spec("Đã bù trừ công nợ","Không chuyển tiền","check","success");break;
-    case "late_invoice_attributed":s=spec("Hóa đơn muộn","Đã gán vào kỳ","receipt","neutral");break;
-    case "cycle_dispute_opened":s=spec("Tranh chấp công nợ","Cần xem xét","message","attention");break;
-    case "cycle_dispute_responded":s=spec("Phản hồi tranh chấp","Có phản hồi mới","message","neutral");break;
-    case "cycle_dispute_closed":s=spec("Tranh chấp đã kết thúc","Đã kết thúc","check","success");break;
+        :spec("Đã bù nợ","Không chuyển tiền","check","success");break;
+    case "late_invoice_attributed":s=spec("Khoản nhập muộn","Đã thêm vào kỳ","receipt","neutral");break;
+    case "cycle_dispute_opened":s=spec("Trao đổi về khoản nợ","Cần xem xét","message","attention");break;
+    case "cycle_dispute_responded":s=spec("Phản hồi về khoản nợ","Có phản hồi mới","message","neutral");break;
+    case "cycle_dispute_closed":s=spec("Trao đổi đã kết thúc","Đã kết thúc","check","success");break;
     case "cycle_reminder":s=spec(n.title,"Nhắc nhở","bell","attention",n.body);break;
     default:s=spec(n.title,"","bell","neutral",n.body);
   }

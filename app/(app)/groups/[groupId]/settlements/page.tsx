@@ -7,7 +7,7 @@ import { getGroupDetails } from "@/lib/groups/service";
 import { listGroupSettlements } from "@/lib/settlements/service";
 
 const vnd = (n: string) => new Intl.NumberFormat("vi-VN").format(BigInt(n)) + " ₫";
-const labels = { pending: "Chờ xác nhận", confirmed: "Đã xác nhận",
+const labels = { pending: "Chờ xác nhận", confirmed: "Đã hoàn tất",
   rejected: "Đã từ chối", cancelled: "Đã hủy" } as const;
 
 export default async function SettlementsPage({ params, searchParams }: { params: Promise<{ groupId: string }>; searchParams:Promise<{scope?:string}> }) {
