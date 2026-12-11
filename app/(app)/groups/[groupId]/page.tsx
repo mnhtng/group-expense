@@ -26,6 +26,7 @@ export default async function GroupPage({params,searchParams}:{
       <Link href={`${base}/manage`} aria-label="Quản lý nhóm" className="flex size-12 items-center justify-center rounded-full bg-card"><AppIcon name="more"/></Link>}/>
     <SegmentedNav label="Trong nhóm" items={[{href:base,label:"Chi tiêu",active:true},{href:base+"/debts",label:"Công nợ",active:false},{href:base+"/cycles",label:"Quyết toán",active:false}]}/>
     <section aria-label="Chi tiêu của nhóm" className="grid grid-cols-2 gap-3 border-b pb-4">
+      <p className="col-span-2 app-caption">Từ khi tạo nhóm</p>
       <div className="min-w-0"><p className="app-caption">Phần của bạn</p><p className="text-xl font-semibold tabular-nums [overflow-wrap:anywhere]">{vnd(spending.personalShareMinor)}</p></div>
       <div className="min-w-0"><p className="app-caption">Tổng chi nhóm</p><p className="text-lg font-semibold tabular-nums [overflow-wrap:anywhere]">{vnd(spending.groupTotalMinor)}</p></div>
     </section>
@@ -50,6 +51,6 @@ export default async function GroupPage({params,searchParams}:{
           <strong className="min-w-0 max-w-[48%] [overflow-wrap:anywhere] text-right text-lg tabular-nums">{vnd(invoice.totalMinor)}</strong>
         </Link>;
       })}</GroupedList>}
-    <DebtPagination page={page} hasNext={page*100<count} href={n=>debtHref(base,{invoices:filter==="active"?undefined:filter,page:n})}/>
+    <DebtPagination label="Phân trang khoản chi" page={page} hasNext={page*100<count} href={n=>debtHref(base,{invoices:filter==="active"?undefined:filter,page:n})}/>
   </main>;
 }
