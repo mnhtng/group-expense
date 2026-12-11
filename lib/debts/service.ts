@@ -142,7 +142,8 @@ export async function getDebtDetails(groupId: string, debtId: string, actorId: s
   return { debt, sources: sources.rows, payments: payments.rows, setoffs: setoffs.rows };
 }
 
-export async function listPersonalDebts(userId: string): Promise<PersonalDebt[]> {
+export async function listPersonalDebts(userId: string, groupId?:string): Promise<PersonalDebt[]> {
+  if(groupId!==undefined&&!validUUID(groupId))return [];
   const result = await pool.query<PersonalDebt>(
     `WITH live AS (
        SELECT o.*,bal.outstanding_minor AS remaining,
@@ -154,6 +155,7 @@ export async function listPersonalDebts(userId: string): Promise<PersonalDebt[]>
        JOIN groups g ON g.id=o.group_id AND g.archived_at IS NULL
        JOIN group_members m ON m.group_id=o.group_id AND m.user_id=$1 AND m.status='active'
        WHERE o.voided_at IS NULL AND (o.debtor_id=$1 OR o.creditor_id=$1)
+         AND ($2::uuid IS NULL OR o.group_id=$2) AND bal.outstanding_minor>0
      )
      SELECT CASE WHEN o.debtor_id=$1 THEN 'pay' ELSE 'receive' END AS direction,
        CASE WHEN o.debtor_id=$1 THEN o.creditor_id ELSE o.debtor_id END AS "counterpartyId",
@@ -166,7 +168,7 @@ export async function listPersonalDebts(userId: string): Promise<PersonalDebt[]>
      JOIN "user" u ON u.id=CASE WHEN o.debtor_id=$1 THEN o.creditor_id ELSE o.debtor_id END
      GROUP BY direction,"counterpartyId",u.name,o.group_id,g.name
      HAVING sum(o.remaining)>0
-     ORDER BY g.name,u.name,direction`, [userId]
+     ORDER BY g.name,u.name,direction`, [userId,groupId??null]
   );
   return result.rows;
 }
@@ -186,4 +188,52 @@ export async function listPersonalDebtItems(userId: string): Promise<DebtRow[]> 
 
 export function sumDebtAmounts(rows: readonly { amountMinor: string }[]): string {
   return rows.reduce((sum, row) => sum + BigInt(row.amountMinor), 0n).toString();
+}
+
+export type GroupDebtPair={
+  debtorId:string;debtorName:string;creditorId:string;creditorName:string;
+  amountMinor:string;pendingMinor:string;availableMinor:string;obligationCount:number;
+};
+
+/** Full active directed-pair rollup, never derived from a capped item list. */
+export async function listGroupDebtPairs(groupId:string,actorId:string):Promise<GroupDebtPair[]|null>{
+  if(!validUUID(groupId))return null;
+  const access=await getGroupFinancialReadAccess(groupId,actorId);
+  if(!access?.canViewAll)return null;
+  const r=await pool.query<GroupDebtPair>(`
+    SELECT o.debtor_id AS "debtorId",d.name AS "debtorName",
+      o.creditor_id AS "creditorId",c.name AS "creditorName",
+      sum(b.outstanding_minor)::text AS "amountMinor",
+      sum(b.pending_cash_minor)::text AS "pendingMinor",
+      sum(b.available_minor)::text AS "availableMinor",
+      count(*)::int AS "obligationCount"
+    FROM obligations o JOIN bn005_obligation_balances b ON b.obligation_id=o.id
+    JOIN expenses e ON e.id=o.expense_id AND e.deleted_at IS NULL
+    JOIN groups g ON g.id=o.group_id AND g.archived_at IS NULL
+    JOIN "user" d ON d.id=o.debtor_id JOIN "user" c ON c.id=o.creditor_id
+    WHERE o.group_id=$1 AND o.voided_at IS NULL AND b.outstanding_minor>0
+      AND EXISTS(SELECT 1 FROM group_members m WHERE m.group_id=o.group_id
+        AND m.user_id=$2 AND m.status='active' AND m.role IN ('owner','admin'))
+    GROUP BY o.debtor_id,d.name,o.creditor_id,c.name
+    ORDER BY d.name,c.name,o.debtor_id,o.creditor_id
+  `,[groupId,actorId]);
+  return r.rows;
+}
+
+/** Exact directed pair. Global reads are always personal; an unrelated pair
+ * requires a specific group and active owner/admin membership at query time. */
+export async function listDebtPairPage(actorId:string,debtorId:string,creditorId:string,
+  groupId:string|undefined,page:number):Promise<{items:DebtRow[];hasNext:boolean}>{
+  if(!debtorId||!creditorId||debtorId===creditorId||debtorId.length>256||creditorId.length>256||
+    (groupId!==undefined&&!validUUID(groupId))||!Number.isSafeInteger(page)||page<1||page>100000||
+    (groupId===undefined&&actorId!==debtorId&&actorId!==creditorId))return {items:[],hasNext:false};
+  const r=await pool.query<DebtRow>(debtQuery+`
+    AND o.debtor_id=$2 AND o.creditor_id=$3 AND bal.outstanding_minor>0
+    AND ($4::uuid IS NULL OR o.group_id=$4)
+    AND EXISTS(SELECT 1 FROM group_members m WHERE m.group_id=o.group_id
+      AND m.user_id=$1 AND m.status='active' AND
+      (o.debtor_id=$1 OR o.creditor_id=$1 OR ($4::uuid IS NOT NULL AND m.role IN ('owner','admin'))))
+    ORDER BY e.occurred_on DESC,e.created_at DESC,o.id DESC LIMIT 51 OFFSET $5
+  `,[actorId,debtorId,creditorId,groupId??null,(page-1)*50]);
+  return {items:r.rows.slice(0,50),hasNext:r.rows.length>50};
 }
