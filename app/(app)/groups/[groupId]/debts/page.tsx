@@ -1,16 +1,17 @@
 import {notFound} from "next/navigation";
 import {requireUser} from "@/lib/auth/session";
 import {getGroupDetails} from "@/lib/groups/service";
-import {listPersonalDebts,listGroupDebtPairs,listDebtPairPage,getGroupDebtTotals,sumDebtAmounts} from "@/lib/debts/service";
+import {getGroupFinancialReadAccess} from "@/lib/groups/financial-read";
+import {listPersonalDebts,listGroupDebtPairs,listDebtPairPage,sumDebtAmounts} from "@/lib/debts/service";
 import {groupDebtsByPerson,debtHref,debtPageNumber} from "@/lib/debts/people-ux";
 import {DebtPeopleList,DebtPairItems,debtMoney as vnd} from "@/components/debts/debt-people-list";
 import {ActionLink,EmptyState,GroupedList,NavigationRow,PageHeader,SegmentedNav} from "@/components/ui/app-screen";
 export default async function GroupDebtsPage({params,searchParams}:{params:Promise<{groupId:string}>;searchParams:Promise<{tab?:string;person?:string;debtor?:string;creditor?:string;page?:string}>}){
   const {groupId}=await params,q=await searchParams,raw=q.tab;
   const user=await requireUser();
-  const [group,totals]=await Promise.all([getGroupDetails(groupId,user.id),getGroupDebtTotals(groupId,user.id)]);
-  if(!group||!totals)notFound();
-  const tab=raw==="receive"?"receive":raw==="all"&&totals.canViewAll?"all":"pay";
+  const [group,access]=await Promise.all([getGroupDetails(groupId,user.id),getGroupFinancialReadAccess(groupId,user.id)]);
+  if(!group||!access)notFound();
+  const tab=raw==="receive"?"receive":raw==="all"&&access.canViewAll?"all":"pay";
   const base=`/groups/${groupId}`,root=base+"/debts",back=debtHref(root,{tab});
   const page=debtPageNumber(q.page),person=typeof q.person==="string"?q.person:undefined;
   const pairs=tab==="all"?await listGroupDebtPairs(groupId,user.id):null;
@@ -42,11 +43,11 @@ export default async function GroupDebtsPage({params,searchParams}:{params:Promi
     <SegmentedNav label="Loại công nợ" items={[
       {href:root,label:"Cần trả",active:tab==="pay"},
       {href:root+"?tab=receive",label:"Cần nhận",active:tab==="receive"},
-      ...(totals.canViewAll?[{href:root+"?tab=all",label:"Cả nhóm",active:tab==="all"}]:[]),
+      ...(access.canViewAll?[{href:root+"?tab=all",label:"Cả nhóm",active:tab==="all"}]:[]),
     ]}/>
     <div className="space-y-2 py-2"><p className="text-muted-foreground">{tab==="pay"?"Cần trả":tab==="receive"?"Cần nhận":"Còn nợ trong nhóm"}</p>
       <p className={`app-money ${tab==="pay"?"text-money-out":tab==="receive"?"text-money-in":""}`}>{vnd(total)}</p></div>
-    <DebtPeopleList rows={tab==="all"?(pairs??[]).map(p=>({key:p.debtorId+":"+p.creditorId,name:p.debtorName+" trả "+p.creditorName,amountMinor:p.amountMinor,pendingMinor:p.pendingMinor,obligationCount:p.obligationCount,href:debtHref(root,{tab,debtor:p.debtorId,creditor:p.creditorId}),tone:"neutral"})):people.map(p=>({key:p.id,name:p.name,amountMinor:p.amountMinor,pendingMinor:p.pendingMinor,obligationCount:p.obligationCount,href:debtHref(root,{tab,person:p.id}),tone:tab}))}/>
+    <DebtPeopleList rows={tab==="all"?(pairs??[]).map(p=>({key:p.debtorId+":"+p.creditorId,name:p.debtorName+" trả "+p.creditorName,amountMinor:p.amountMinor,pendingMinor:p.pendingMinor,obligationCount:p.obligationCount,href:debtHref(root,{tab,debtor:p.debtorId,creditor:p.creditorId}),tone:"neutral" as const})):people.map(p=>({key:p.id,name:p.name,amountMinor:p.amountMinor,pendingMinor:p.pendingMinor,obligationCount:p.obligationCount,href:debtHref(root,{tab,person:p.id}),tone:tab==="receive"?"receive" as const:"pay" as const}))}/>
     <GroupedList><NavigationRow href={base+"/settlements"+(tab==="all"?"?scope=all":"")} title="Lịch sử trả tiền"/></GroupedList>
   </main>;
 }
