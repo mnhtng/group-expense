@@ -291,7 +291,8 @@ export async function countExpenseStatuses(groupId: string, actorId: string) {
 }
 
 export async function listExpenses(groupId: string, actorId: string,
-  filter: ExpenseListFilter = "all"): Promise<ExpenseSummary[]> {
+  filter: ExpenseListFilter = "all", page=1): Promise<ExpenseSummary[]> {
+  if(!Number.isSafeInteger(page)||page<1||page>100000)throw new ExpenseAccessError(404,"Trang không hợp lệ.");
   const gate = await pool.query(
     `SELECT 1 FROM group_members m JOIN groups g ON g.id=m.group_id
      WHERE m.group_id=$1 AND m.user_id=$2 AND m.status='active' AND g.archived_at IS NULL`,
@@ -327,8 +328,8 @@ export async function listExpenses(groupId: string, actorId: string,
          ELSE 2
        END,
        CASE WHEN e.completed_at IS NOT NULL THEN e.completed_at ELSE NULL END DESC NULLS LAST,
-       e.occurred_on DESC, e.created_at DESC LIMIT 100`,
-    [groupId, actorId],
+       e.occurred_on DESC, e.created_at DESC, e.id DESC LIMIT 100 OFFSET $3`,
+    [groupId, actorId,(page-1)*100],
   );
   return result.rows;
 }
@@ -481,4 +482,21 @@ export async function getExpense(groupId: string, expenseId: string, actorId: st
   } finally {
     client.release();
   }
+}
+
+/** Full group spending and the viewer's allocated share, not cash flow. */
+export async function getGroupSpendingSummary(groupId:string,actorId:string){
+  const r=await pool.query<{groupTotalMinor:string;personalShareMinor:string}>(`
+    WITH visible AS (
+      SELECT e.id,e.total_minor FROM expenses e JOIN groups g ON g.id=e.group_id
+      WHERE e.group_id=$1 AND e.deleted_at IS NULL AND g.archived_at IS NULL
+        AND EXISTS(SELECT 1 FROM group_members m WHERE m.group_id=e.group_id
+          AND m.user_id=$2 AND m.status='active')
+    )
+    SELECT (SELECT coalesce(sum(total_minor),0)::text FROM visible) AS "groupTotalMinor",
+      (SELECT coalesce(sum(s.amount_minor),0)::text FROM visible v
+        JOIN expense_items i ON i.expense_id=v.id
+        JOIN expense_item_shares s ON s.item_id=i.id AND s.user_id=$2) AS "personalShareMinor"
+  `,[groupId,actorId]);
+  return r.rows[0]??{groupTotalMinor:"0",personalShareMinor:"0"};
 }
