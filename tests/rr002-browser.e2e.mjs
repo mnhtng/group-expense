@@ -471,9 +471,11 @@ async function scenario(engine,project,options,actors){
       startDate:day(-2),endDate:day(-1)},409);
     assert.match(blockedWeekly.error,/lịch Thủ công|kỳ định kỳ/);
     await owner.page.goto(ORIGIN+"/groups/"+groupId+"/manage?section=schedule");
-    await owner.page.getByText("Tạo kỳ thủ công từ lịch cũ").waitFor();
-    await owner.page.getByRole("link",{name:"Tạo kỳ thủ công"}).click();
-    const createButton=owner.page.getByRole("button",{name:"Tạo kỳ thủ công"});
+    const activeSchedule=owner.page.locator('section[aria-labelledby="cycle-schedule-heading"]:visible');
+    await activeSchedule.getByText("Tạo kỳ thủ công từ lịch cũ",{exact:true}).waitFor();
+    assert.equal(await activeSchedule.count(),1,"only one schedule region may be visible");
+    await activeSchedule.getByRole("link",{name:"Tạo kỳ thủ công",exact:true}).click();
+    const createButton=owner.page.locator("#manual-cycle-form:visible").getByRole("button",{name:"Tạo kỳ thủ công",exact:true});
     await createButton.waitFor();
     assert.equal(await owner.page.locator("#manual-cycle-form:visible").getByRole("button",{name:"Tạo kỳ mới"}).getAttribute("aria-expanded"),"true","schedule shortcut expands the form");
     assert.equal(await owner.page.getByText("Khoảng lịch Thủ công",{exact:true}).count(),0,
@@ -1194,11 +1196,23 @@ async function scenario(engine,project,options,actors){
         'SELECT count(*)::int AS n FROM group_settlement_bilateral_cash_intents WHERE group_id=$1 AND status=\'pending\'',
         [groupId]);
       assert.equal(pending.rows[0].n,1);
-      await openPair(other,owner);
-      const pendingDetails=other.page.getByText("Thanh toán chờ xác nhận (1)",{exact:true});
+      // UX-03 separates the personal pair card from manager-only progress.
+      // Verify the same pending intent in both surfaces, without granting
+      // the ordinary member access to the manager's diagnostic list.
+      await owner.page.goto(ORIGIN+detail+"?view=progress");
+      const pendingProgress=owner.page.getByRole("region",{name:"Tiến độ quyết toán",exact:true});
+      const pendingDetails=pendingProgress.locator("summary:visible").filter({hasText:/^Thanh toán chờ xác nhận \(1\)$/});
       await pendingDetails.click();
-      await other.page.getByText("Yêu cầu bù nợ đang chờ chưa làm giảm công nợ gốc.",{exact:true}).waitFor();
-      assert.equal(await other.page.getByText("Yêu cầu thanh toán đang chờ xác nhận chưa làm giảm công nợ gốc.",{exact:true}).count(),0);
+      await pendingProgress.getByText("Yêu cầu bù nợ đang chờ chưa làm giảm công nợ gốc.",{exact:true}).waitFor();
+      assert.equal(await pendingProgress.getByText("Yêu cầu thanh toán đang chờ xác nhận chưa làm giảm công nợ gốc.",{exact:true}).count(),0);
+      await openPair(other,owner);
+      const personalPair=other.page.getByRole("region",{name:"Bù nợ của tôi",exact:true});
+      await personalPair.getByText("Công nợ chưa giảm vì khoản đang chờ.",{exact:true}).waitFor();
+      await personalPair.getByText(owner.name+" đã báo thanh toán · Bạn kiểm tra và xác nhận",{exact:true}).waitFor();
+      const expectedPendingMoney=new Intl.NumberFormat("vi-VN").format(BigInt(first.amountMinor))+" ₫";
+      await personalPair.getByText("Chờ xác nhận · "+expectedPendingMoney,{exact:true}).waitFor();
+      assert.equal(await other.page.getByRole("region",{name:"Tiến độ quyết toán",exact:true}).count(),0);
+      assert.deepEqual(await originalBalance(groupId),beforeSecond,"viewing pending intent cannot mutate financial entries");
       const second=await cashTap(other,'Đã chuyển tiền');
       assert.equal(second.state,'confirmed',
         'second actor attestation applies exact bilateral setoff and real cash atomically');
@@ -1228,7 +1242,8 @@ async function scenario(engine,project,options,actors){
       assert.equal(proof.outstandingMinor,'0');
       assert.equal(proof.pendingCashMinor,'0');
       await owner.page.getByRole('link',{name:'Xem tổng kết kỳ'}).click();
-      await owner.page.getByText('✓ Kỳ đã hoàn tất quyết toán.').waitFor();
+      // The check icon is now Lucide SVG, not a literal check character.
+      await owner.page.getByText('Kỳ đã hoàn tất quyết toán.',{exact:true}).waitFor();
       const remaining=await pool.query('SELECT outstanding_minor::text,pending_cash_minor::text FROM bn005_obligation_balances WHERE group_id=$1',[groupId]);
       assert.ok(remaining.rows.every(r=>r.outstanding_minor==='0'&&r.pending_cash_minor==='0'));
       const finished=await originalBalance(groupId);
@@ -1313,7 +1328,7 @@ async function scenario(engine,project,options,actors){
     await collapsedForm.waitFor();
     assert.equal(await collapsedForm.getByRole("button",{name:"Tạo kỳ mới"}).getAttribute("aria-expanded"),"false","creation is collapsed on ordinary entry");
     await collapsedForm.getByRole("button",{name:"Tạo kỳ mới"}).click();
-    const historicForm=owner.page.getByRole("button",{name:"Tạo kỳ thủ công"});
+    const historicForm=collapsedForm.getByRole("button",{name:"Tạo kỳ thủ công",exact:true});
     await historicForm.waitFor();
     assert.equal(await historicForm.isEnabled(),true,
       "the first historic invoice must be selectable without touching the calendar");
@@ -1330,10 +1345,8 @@ async function scenario(engine,project,options,actors){
       const [year,month,dayValue]=iso.split("-");
       return Number(dayValue)+"/"+Number(month)+"/"+year;
     };
-    await owner.page.getByRole("textbox",{name:"Bắt đầu kỳ",exact:true})
-      .first().fill(asDMY(day(-24)));
-    await owner.page.getByRole("textbox",{name:"Ngày cuối cùng của kỳ",exact:true})
-      .first().fill(asDMY(day(-7)));
+    await collapsedForm.getByRole("textbox",{name:"Bắt đầu kỳ",exact:true}).fill(asDMY(day(-24)));
+    await collapsedForm.getByRole("textbox",{name:"Ngày cuối cùng của kỳ",exact:true}).fill(asDMY(day(-7)));
     assert.equal(await historicForm.isEnabled(),true);
     const createResponse=await observeBrowserPost(owner.page,historicalApi,
       ()=>historicForm.click());
@@ -1362,25 +1375,25 @@ async function scenario(engine,project,options,actors){
     await owner.page.getByText(expectedLabel,{exact:true}).waitFor();
     await owner.page.goto(ORIGIN+"/groups/"+historicalGroup+
       "/manage?section=periods");
-    await owner.page.getByRole("button",{name:"Sửa kỳ",exact:true}).click();
-    const editEnd=owner.page.getByRole("textbox",{
-      name:"Ngày cuối cùng của kỳ",exact:true}).last();
+    const activeEditCard=owner.page.locator("#cycle-"+preAnchor.cycle.id+":visible");
+    await activeEditCard.getByRole("button",{name:"Sửa kỳ",exact:true}).click();
+    const editEnd=activeEditCard.getByRole("textbox",{
+      name:"Ngày cuối cùng của kỳ",exact:true});
     assert.equal(await editEnd.inputValue(),asDMY(day(-7)),
       "edit form must show the actual last day, not the exclusive bound");
-    await owner.page.getByRole("textbox",{name:"Bắt đầu kỳ",exact:true})
-      .last().fill(asDMY(day(-23)));
+    await activeEditCard.getByRole("textbox",{name:"Bắt đầu kỳ",exact:true}).fill(asDMY(day(-23)));
     const editResponsePromise=owner.page.waitForResponse(response=>
       response.request().method()==="PATCH"&&
       new URL(response.url()).pathname===
         historicalApi+"/"+preAnchor.cycle.id,{timeout:20000});
-    await owner.page.getByRole("button",{name:"Lưu thay đổi"}).click();
+    await activeEditCard.getByRole("button",{name:"Lưu thay đổi",exact:true}).click();
     const editResponse=await editResponsePromise;
     assert.equal(editResponse.status(),200);
     const modified=await editResponse.json();
     assert.equal(modified.cycle.draftRevision,1);
     assert.equal(modified.cycle.periodStart,day(-23));
     assert.equal(modified.cycle.periodEnd,day(-6));
-    const editedCard=owner.page.locator("#cycle-"+preAnchor.cycle.id);
+    const editedCard=owner.page.locator("#cycle-"+preAnchor.cycle.id+":visible");
     await editedCard.getByText(asDMY(day(-23))+" – "+asDMY(day(-7)),{exact:true}).waitFor();
     await editedCard.getByRole("button",{name:"Chuyển sang chờ kiểm tra",exact:true}).click();
     await editedCard.getByText("Chờ kiểm tra",{exact:true}).first().waitFor();
