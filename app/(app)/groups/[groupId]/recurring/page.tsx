@@ -12,10 +12,9 @@ export default async function MonthlyExpensesPage({params}:{params:Promise<{grou
   const rules=await listRecurringRules(groupId,user.id),base=`/groups/${groupId}/recurring`;
   return <main className="app-page space-y-6">
     <PageHeader title="Chi định kỳ" context={group.name} backHref={`/groups/${groupId}/manage`} backLabel="Quản lý" action={<ActionLink href={base+"/new"}>Thêm</ActionLink>}/>
-    {rules.length===0?<EmptyState>Chưa có khoản chi cố định.</EmptyState>:<GroupedList>
+    {rules.length===0?<EmptyState>Chưa có khoản chi định kỳ.</EmptyState>:<GroupedList>
       {rules.map(rule=><Link key={rule.id} href={base+"/"+rule.id} className="app-list-row items-start">
-        <div className="min-w-0 flex-1"><strong>{rule.title}</strong><p className="app-caption mt-1">Ngày {rule.dayOfMonth} mỗi tháng</p>
-          <p className="app-caption">{rule.status==="active"?`Lần tới ${formatDateDMY(recurringNextDate(rule))}`:"Đã tạm dừng"}</p></div>
+        <div className="min-w-0 flex-1"><strong>{rule.title}</strong><p className="app-caption mt-1">{rule.status==="active"?`Lần tới ${formatDateDMY(recurringNextDate(rule))}`:`Đã tạm dừng · Ngày ${rule.dayOfMonth} mỗi tháng`}</p></div>
         <strong className="max-w-[48%] break-words text-right tabular-nums">{vnd(rule.totalMinor)}</strong>
       </Link>)}
     </GroupedList>}

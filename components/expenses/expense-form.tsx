@@ -232,7 +232,7 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
       <button type="button" aria-current={step===0?"step":undefined} className={`app-segment ${step===0?"app-segment-active":""}`} onClick={()=>setStep(0)}>Thông tin</button>
       <button type="button" aria-current={step===1?"step":undefined} className={`app-segment ${step===1?"app-segment-active":""}`} onClick={event=>{if(event.currentTarget.form?.reportValidity())setStep(1);}}>Chia tiền</button>
     </div>
-    {step===0&&<div className="space-y-4 rounded-3xl border bg-card p-5">
+    {step===0&&<div className="space-y-3 rounded-2xl border bg-card p-4">
       <label className="block text-sm font-medium">Tên khoản chi
         <input required maxLength={160} value={title} onChange={e => setTitle(e.target.value)}
           placeholder="Ví dụ: Mua đồ ăn tối" className="mt-1 w-full rounded-xl border bg-background p-3"/>
@@ -240,7 +240,7 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <DateDMYInput value={occurredOn} onChange={setOccurredOn}
           label={recurring?"Bắt đầu từ":"Ngày chi tiêu"} />
-        <label className="text-sm font-medium">Người trả tiền
+        <label className="text-sm font-medium">Người ứng tiền
           <select required value={payerId} onChange={e => setPayerId(e.target.value)}
             className="mt-1 w-full min-w-0 rounded-xl border bg-background p-3">
             {members.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
@@ -271,7 +271,7 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
       {rows.map((row, index) => {
         const amount = /^\d+$/.test(row.quantity) && /^\d+$/.test(row.unitPriceMinor)
           ? BigInt(row.quantity) * BigInt(row.unitPriceMinor) : 0n;
-        return <section key={row.key} className="space-y-4 rounded-3xl border bg-card p-5">
+        return <section key={row.key} className="space-y-3 rounded-2xl border bg-card p-4">
           <div className="flex items-center justify-between">
             <strong className="text-sm">Món {index + 1}</strong>
             <button type="button" disabled={rows.length === 1}
@@ -289,7 +289,7 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
             }}/>}
           <input aria-label={`Tên món ${index + 1}`} required maxLength={160} value={row.name}
             onChange={e => changeRow(row.key, { name: e.target.value })}
-            placeholder="Tên món hàng" className="w-full rounded-xl border bg-background p-3"/>
+            placeholder="Tên món" className="w-full rounded-xl border bg-background p-3"/>
           <div className="grid grid-cols-2 gap-3">
             <label className="text-xs text-muted-foreground">Số lượng
               <input type="number" min="1" max="9999" step="1" required inputMode="numeric"
@@ -305,6 +305,10 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
           <p className="text-right text-sm font-semibold">Thành tiền: {formatVnd(amount)}</p>
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium">Chia cho</legend>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>{row.participants.length}/{members.length} người</span>
+              {row.participants.length<members.length&&<button type="button" onClick={()=>changeRow(row.key,{participants:members.map(m=>m.id)})} className="min-h-11 px-2 font-medium text-primary">Chọn tất cả</button>}
+            </div>
             <div className="flex flex-wrap gap-2">
               {members.map(member => {
                 const active = row.participants.includes(member.id);
@@ -358,7 +362,7 @@ export function ExpenseForm({ groupId, members, expense, recurringMode=false, re
       <button type="submit" disabled={saving || confirmDiscard || !members.length}
         className="rounded-xl bg-primary px-5 py-3 font-semibold text-primary-foreground disabled:opacity-50">
         {step===0?"Tiếp":saving?"Đang lưu...":recurring
-          ? recurringRule?"Lưu mẫu định kỳ":"Tạo chi phí hằng tháng"
+          ? recurringRule?"Lưu mẫu định kỳ":"Tạo chi định kỳ"
           : expense?"Lưu thay đổi":"Tạo khoản chi"}
       </button>
     </div>
