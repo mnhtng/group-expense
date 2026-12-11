@@ -1012,9 +1012,17 @@ async function scenario(engine,project,options,actors){
       assert.deepEqual(lostRows.rows,[{total_minor:"12345"}]);
 
       // Real account-scoped notification reads and an intercepted stale GET.
+      // A cycle_locked card intentionally replaces the producer title with
+      // "Kỳ đã chốt số liệu". Use a real reminder event for the unique
+      // account-scope marker, since reminders preserve their title and body.
       const noticeTitle="RR002 scoped "+randomUUID();
-      await pool.query("SELECT sc009_emit_notice($1,$2,$3,$4,$5,'cycle_locked',$6,'Synthetic notification',$7)",
+      await pool.query("SELECT sc009_emit_notice($1,$2,$3,$4,$5,'cycle_reminder',$6,'Synthetic notification',$7)",
         [groupId,cycleId,owner.id,other.id,"rr002:"+randomUUID(),noticeTitle,detail]);
+      const scopedFeed=await must(owner,"GET","/api/notifications?limit=20");
+      const scopedNotice=scopedFeed.notifications.find(n=>n.title===noticeTitle);
+      assert.ok(scopedNotice,"owner must receive the unique synthetic reminder");
+      assert.equal(scopedNotice.kind,"cycle_reminder");
+      assert.equal(scopedNotice.href,detail);
       const initialNoticeMatcher=url=>new URL(url).pathname==="/api/notifications";
       let releaseInitial;
       const initialGate=new Promise(resolve=>{releaseInitial=resolve;});
@@ -1071,6 +1079,8 @@ async function scenario(engine,project,options,actors){
       await offlineContext.addCookies(await other.context.cookies(ORIGIN));
       await offlinePage.goto(ORIGIN+"/activity");
       const otherFeed=await must(other,"GET","/api/notifications?limit=20");
+      assert.ok(!otherFeed.notifications.some(n=>n.id===scopedNotice.id||n.title===noticeTitle),
+        "a different account must not receive the owner's unique notification");
       await offlinePage.getByText(otherFeed.unreadCount+" chưa đọc",{exact:true}).waitFor();
       assert.equal(await offlinePage.getByText(noticeTitle,{exact:true}).count(),0);
       await offlineContext.clearCookies();
