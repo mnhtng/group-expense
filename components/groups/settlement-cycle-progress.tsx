@@ -16,10 +16,10 @@ export function PersonalCycleStatus({progress:p,base,enabled,detail=false}:{prog
     </div>
     {!done&&<>
       <dl className="grid grid-cols-2 gap-2">
-        <div className="min-w-0 rounded-xl bg-secondary/60 p-3"><dt className="app-caption">Nợ gốc còn phải trả</dt><dd className="font-semibold tabular-nums break-words">{money(p.personalOwes)}</dd></div>
-        <div className="min-w-0 rounded-xl bg-secondary/60 p-3"><dt className="app-caption">Nợ gốc còn được nhận</dt><dd className="font-semibold tabular-nums break-words">{money(p.personalReceives)}</dd></div>
+        <div className="min-w-0 rounded-xl bg-secondary/60 p-3"><dt className="app-caption">Cần trả (trước bù nợ)</dt><dd className="font-semibold tabular-nums break-words">{money(p.personalOwes)}</dd></div>
+        <div className="min-w-0 rounded-xl bg-secondary/60 p-3"><dt className="app-caption">Cần nhận (trước bù nợ)</dt><dd className="font-semibold tabular-nums break-words">{money(p.personalReceives)}</dd></div>
       </dl>
-      <p className="app-caption">Số nợ gốc chưa bù trừ. Xem Trả nợ để biết số tiền thực tế cần chuyển hoặc nhận.</p>
+      <p className="app-caption">Xem Trả nợ để biết số tiền thực tế cần chuyển hoặc nhận sau bù nợ.</p>
       {p.personalPendingCount>0&&<p className="text-sm">{p.personalPendingCount} yêu cầu chờ xác nhận ({money(p.personalPendingAmount)}).{p.personalWaitingForMe>0?" "+p.personalWaitingForMe+" đang chờ bạn xác nhận.":""}</p>}
       {enabled?<ActionLink documentNavigation href={base+"?view=settle"}>Xử lý công nợ của tôi</ActionLink>:<p className="app-caption">Chưa thể thanh toán theo kỳ. Vui lòng liên hệ người quản lý nhóm.</p>}
     </>}
@@ -54,7 +54,7 @@ export function SettlementCycleProgress({progress:p,base,userId,enabled,canManag
         <span>Khoản nợ đã xử lý</span><strong className="tabular-nums">{settled}/{p.totalObligations}</strong>
       </div>
       <progress aria-label="Tiến độ khoản nợ" max={100} value={percent} className="h-2 w-full overflow-hidden rounded-full accent-emerald-600"/>
-      <p className="app-caption">Hóa đơn hoàn tất: {p.completedInvoices}/{p.totalInvoices}</p>
+      <p className="app-caption">Khoản chi hoàn tất: {p.completedInvoices}/{p.totalInvoices}</p>
     </div>
     <dl className="grid grid-cols-2 gap-2">
       <div className="col-span-2 rounded-xl bg-secondary/60 p-3">
@@ -66,22 +66,22 @@ export function SettlementCycleProgress({progress:p,base,userId,enabled,canManag
         <dd className="text-sm font-semibold tabular-nums break-words">{money(p.pendingAmount)}</dd>
       </div>
       <div className="min-w-0 rounded-xl bg-secondary/60 p-3">
-        <dt className="text-xs text-muted-foreground">Công nợ khả dụng (gốc)</dt>
+        <dt className="text-xs text-muted-foreground">Số nợ gốc có thể thanh toán</dt>
         <dd className="text-sm font-semibold tabular-nums break-words">{money(p.available)}</dd>
       </div>
     </dl>
     {pendingCount>0&&<dl className="space-y-1 text-sm">
       <div className="flex flex-wrap justify-between gap-2"><dt>Tiền một chiều đang chờ</dt><dd className="tabular-nums">{money(p.pendingOneWay)}</dd></div>
       <div className="flex flex-wrap justify-between gap-2"><dt>Tiền chênh lệch bù nợ đang chờ</dt><dd className="tabular-nums">{money(p.pendingBilateral)}</dd></div>
-      <div className="flex flex-wrap justify-between gap-2"><dt>Nợ gốc giữ chỗ cho thanh toán một chiều</dt><dd className="tabular-nums">{money((BigInt(p.outstanding)-BigInt(p.available)).toString())}</dd></div>
+      <div className="flex flex-wrap justify-between gap-2"><dt>Nợ gốc đang chờ xác nhận trả tiền</dt><dd className="tabular-nums">{money((BigInt(p.outstanding)-BigInt(p.available)).toString())}</dd></div>
     </dl>}
     {hasPendingCash&&<p className="app-caption">Thanh toán một chiều đang chờ xác nhận giữ chỗ số tiền yêu cầu nhưng chưa làm giảm công nợ gốc.</p>}
     {hasPendingBilateral&&<p className="app-caption">Đề xuất bù nợ chưa làm giảm hoặc giữ chỗ công nợ gốc. Khi xác nhận, hệ thống kiểm tra lại số dư và ghi nhận bù trừ cùng tiền thực tế trong một giao dịch.</p>}
     {!complete&&<div className="space-y-2">
       <h3 className="text-sm font-semibold">Vì sao kỳ chưa đóng?</h3>
-      {p.ready?<p className="app-caption">Đã đủ điều kiện đóng kỳ nhưng chưa có bản ghi hoàn tất. Cần kiểm tra cơ chế ghi nhận.</p>:
+      {p.ready?<p className="app-caption">Kỳ đã đủ điều kiện hoàn tất nhưng trạng thái chưa cập nhật. Hãy tải lại trang.</p>:
         blockers.length>0?<ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">{blockers.map(v=><li key={v}>{v}</li>)}</ul>:
-        <p className="app-caption">Còn điều kiện đối soát chưa đạt. Cần kiểm tra tổng kết kỳ.</p>}
+        <p className="app-caption">Kỳ còn việc cần xử lý. Xem tổng kết để kiểm tra.</p>}
 
     </div>}
     <ManagedCyclePairs pairs={p.managedPairs}/>
@@ -93,7 +93,7 @@ export function SettlementCycleProgress({progress:p,base,userId,enabled,canManag
             <span className="min-w-0 break-words">{name(pair.debtorId,pair.debtor)} → {name(pair.creditorId,pair.creditor)}</span>
             <strong className="tabular-nums">{money(pair.outstanding)}</strong>
           </div>
-          <p className="app-caption">{BigInt(pair.pending)>0n?"Chờ xác nhận "+money(pair.pending)+" · ":""}{BigInt(pair.available)>0n?"Chưa xử lý "+money(pair.available):BigInt(pair.pending)>0n?"Không còn tiền khả dụng":"Cần đối soát"}</p>
+          <p className="app-caption">{BigInt(pair.pending)>0n?"Chờ xác nhận "+money(pair.pending)+" · ":""}{BigInt(pair.available)>0n?"Chưa xử lý "+money(pair.available):BigInt(pair.pending)>0n?"Chờ xác nhận các khoản đã gửi":"Cần đối soát"}</p>
         </li>)}
       </ul>
       <p className="mt-2 app-caption">Công nợ theo chiều gốc, chưa tự bù trừ giữa hai người.</p>
