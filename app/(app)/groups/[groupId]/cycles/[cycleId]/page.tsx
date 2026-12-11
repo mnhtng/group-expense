@@ -76,9 +76,9 @@ export default async function CycleDetailPage({params,searchParams}:{
         </div>:<p role="alert" className="app-caption">Chưa tải được công nợ của bạn. Hãy tải lại trang.</p>)}
         <GroupedList>
           {!selected.settlementCompletedAt&&
-            <NavigationRow documentNavigation href={base+"?view=settle"} title="Trả nợ" icon="wallet"/>}
+            <NavigationRow documentNavigation href={base+"?view=settle"} title="Thanh toán" icon="wallet"/>}
           <NavigationRow documentNavigation href={base+"?view=sources"} title={settings.canManage?"Khoản trong kỳ":"Khoản của tôi"} icon="groups"/>
-          <NavigationRow documentNavigation href={base+"?view=progress"} title="Tiến độ quyết toán" value={selected.settlementCompletedAt?"Hoàn tất":progress?.hasSnapshot&&progress.personalDone?"Cá nhân đã xong":undefined} icon="calendar"/>
+          <NavigationRow documentNavigation href={base+"?view=progress"} title={settings.canManage?"Tiến độ quyết toán":"Xem tiến độ"} value={selected.settlementCompletedAt?"Hoàn tất":progress?.hasSnapshot&&progress.personalDone?"Cá nhân đã xong":undefined} icon="calendar"/>
           <NavigationRow documentNavigation href={base+"?view=check&panel=disputes"} title="Trao đổi về khoản nợ" icon="bell"/>
           <NavigationRow documentNavigation href={base+"?view=check"} title={settings.canManage?"Tổng kết & lịch sử":"Tổng kết của tôi"} icon="calendar"/>
           {settings.canManage&&<NavigationRow documentNavigation href={base+"?view=snapshot"} title="Số liệu lúc chốt"/>}

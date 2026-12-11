@@ -295,13 +295,14 @@ export type ManagedCyclePair={lowId:string;highId:string;lowName:string;highName
   pendingCash:string;pendingCount:number;blocked:number};
 export type CyclePendingDetail={id:string;kind:"cash"|"bilateral";debtor:string;creditor:string;
   waitingFor:string;waitingForMe:boolean;amount:string};
+export type CycleMemberProgress={id:string;name:string;blocked:boolean;pending:boolean;proposal:boolean;dispute:boolean};
 export type CycleProgress={canViewGroupProgress:boolean;ready:boolean;hasSnapshot:boolean;completed:boolean;
   totalObligations:number;blockedObligations:number;missingBalances:number;
   outstanding:string;pendingAmount:string;pendingOneWay:string;pendingBilateral:string;available:string;
   totalInvoices:number;completedInvoices:number;disputes:number;proposals:number;
   pendingRequests:number;pendingCycleRepayments:number;personalDone:boolean;
   personalOwes:string;personalReceives:string;personalPendingAmount:string;personalPendingCount:number;personalWaitingForMe:number;
-  pairs:CycleProgressPair[];pendingDetails:CyclePendingDetail[];managedPairs:ManagedCyclePair[]};
+  pairs:CycleProgressPair[];pendingDetails:CyclePendingDetail[];managedPairs:ManagedCyclePair[];memberProgress:CycleMemberProgress[]};
 export async function readCycleProgress(groupId:string,cycleId:string,actorId:string,allowAdminProgress=false):Promise<CycleProgress>{
   return withRead(groupId,cycleId,actorId,async(c,state)=>{
     if(state!=="locked")throw fail(409,"Chỉ xem tiến độ kỳ đã chốt.");
@@ -359,9 +360,24 @@ export async function readCycleProgress(groupId:string,cycleId:string,actorId:st
     greatest(debtor_id COLLATE "C",creditor_id COLLATE "C") AS high_id,
     sum(amount::numeric)::text AS amount,count(*)::int AS n
   FROM pending GROUP BY 1,2
+), participants AS (
+  SELECT debtor_id AS id FROM balances UNION SELECT creditor_id FROM balances
+  UNION SELECT debtor_id FROM pending UNION SELECT creditor_id FROM pending
+  UNION SELECT party_low FROM proposals UNION SELECT party_high FROM proposals
+  UNION SELECT reporter_id FROM disputes UNION SELECT counterparty_id FROM disputes
+), member_work AS (
+  SELECT p.id,
+    EXISTS(SELECT 1 FROM balances b WHERE b.blocked AND p.id IN(b.debtor_id,b.creditor_id)) AS blocked,
+    EXISTS(SELECT 1 FROM pending r WHERE p.id IN(r.debtor_id,r.creditor_id)) AS pending,
+    EXISTS(SELECT 1 FROM proposals r WHERE p.id IN(r.party_low,r.party_high)) AS proposal,
+    EXISTS(SELECT 1 FROM disputes r WHERE p.id IN(r.reporter_id,r.counterparty_id)) AS dispute
+  FROM participants p WHERE (SELECT allowed FROM visibility)
 )
 SELECT
   (SELECT allowed FROM visibility) AS "canViewGroupProgress",
+  coalesce((SELECT jsonb_agg(jsonb_build_object('id',w.id,'name',coalesce(u.name,'Thành viên cũ'),
+    'blocked',w.blocked,'pending',w.pending,'proposal',w.proposal,'dispute',w.dispute)
+    ORDER BY u.name,w.id) FROM member_work w LEFT JOIN "user" u ON u.id=w.id),'[]'::jsonb) AS "memberProgress",
   sc031_cycle_ready($1,$2) AS ready,
   EXISTS(SELECT 1 FROM group_settlement_cycle_snapshots WHERE group_id=$1 AND cycle_id=$2) AS "hasSnapshot",
   EXISTS(SELECT 1 FROM group_settlement_cycle_completions WHERE group_id=$1 AND cycle_id=$2) AS completed,
