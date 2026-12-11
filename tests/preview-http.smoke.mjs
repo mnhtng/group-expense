@@ -792,6 +792,22 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
     assert.equal(debtorDebts.body.debts[0].direction, "pay");
     assert.equal(debtorDebts.body.debts[0].amountMinor, "55000");
     const B = groupDebts.body.debts.find(x => x.debtorId === otherUser.id);
+    const ux04Page=async(path,cookies=jar)=>{
+      const response=await fetch(origin+path,{redirect:"manual",headers:{cookie:cookieHeader(cookies)},signal:AbortSignal.timeout(20000)});
+      assert.equal(response.status,200,path);
+      return (await response.text()).replace(/<!--\s*-->/g,"");
+    };
+    const ux04GroupPath="/groups/"+groupId+"/debts";
+    const ux04OwnList=await ux04Page(ux04GroupPath,otherJar);
+    assert.match(ux04OwnList,/aria-label="Công nợ theo người"/);
+    assert.doesNotMatch(ux04OwnList,/aria-label="Khoản chi liên quan"/);
+    const ux04OwnDetail=await ux04Page(ux04GroupPath+"?tab=pay&person="+encodeURIComponent(registered.user.id),otherJar);
+    assert.match(ux04OwnDetail,/aria-label="Khoản chi liên quan"/);
+    assert.ok(ux04OwnDetail.includes("/debts/"+B.id));
+    const ux04Forged=await ux04Page(ux04GroupPath+"?tab=all&debtor="+encodeURIComponent(otherUser.id)+"&creditor="+encodeURIComponent(registered.user.id),thirdJar);
+    assert.equal(ux04Forged.includes("/debts/"+B.id),false,"unrelated member cannot open another pair");
+    const ux04Owner=await ux04Page(ux04GroupPath+"?tab=all&debtor="+encodeURIComponent(otherUser.id)+"&creditor="+encodeURIComponent(registered.user.id));
+    assert.ok(ux04Owner.includes("/debts/"+B.id));
     // UX-02: role-scoped reads must protect direct IDs and list endpoints.
     const memberGroupDebts=await expenseRequest("GET",debtEndpoint,undefined,otherJar);
     assert.equal(memberGroupDebts.response.status,200);
@@ -914,6 +930,11 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
       ...firstPayload,allocations:[{obligationId:source35,amountMinor:"10000"}]},otherJar);
     assert.equal(alteredKey.response.status,409,"request-key payload mismatch");
     const settlementId=made.body.id, settlementDetailUrl=`${settlementUrl}/${settlementId}`;
+    const ux04HistoryPath="/debts?tab=history&direction=pay&group="+groupId+"&person="+encodeURIComponent(registered.user.id);
+    const ux04OwnHistory=await ux04Page(ux04HistoryPath,otherJar);
+    assert.ok(ux04OwnHistory.includes("/settlements/"+settlementId));
+    const ux04UnrelatedHistory=await ux04Page(ux04HistoryPath,thirdJar);
+    assert.equal(ux04UnrelatedHistory.includes("/settlements/"+settlementId),false);
     const thirdHistory=await expenseRequest("GET",settlementUrl,undefined,thirdJar);
     assert.equal(thirdHistory.response.status,200);
     assert.equal(thirdHistory.body.settlements.some(x=>x.id===settlementId),false);
@@ -2053,6 +2074,19 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
       sc004Before.pendingCashMinor,sc004Before.outstandingMinor,
       sc004Before.availableMinor,
     ],[551,551,"650000","30000","20000","620000","600000"]);
+    // UX-04: the existing 550-row fixture exercises aggregation beyond both old caps.
+    const ux04Large=await expenseRequest("GET",origin+"/api/debts",undefined,otherJar);
+    const ux04Pair=ux04Large.body.debts.find(x=>x.groupId===sc003Group&&x.counterpartyId===registered.user.id&&x.direction==="pay");
+    assert.ok(ux04Pair.obligationCount>=551);
+    const ux04LargePath="/groups/"+sc003Group+"/debts?tab=pay&person="+encodeURIComponent(registered.user.id);
+    const ux04First=await ux04Page(ux04LargePath,otherJar);
+    assert.ok(ux04First.includes(String(ux04Pair.obligationCount)+" khoản"),"aggregate count must not be capped");
+    assert.match(ux04First,/Trang sau/);
+    const ux04LastPage=Math.ceil(ux04Pair.obligationCount/50);
+    const ux04Last=await ux04Page(ux04LargePath+"&page="+ux04LastPage,otherJar);
+    assert.match(ux04Last,/Trang trước/);
+    assert.doesNotMatch(ux04Last,/Trang sau/);
+    assert.match(ux04Last,/aria-label="Khoản chi liên quan"/);
     assert.match(sc004Before.fingerprint,/^[0-9a-f]{64}$/);
     assert.equal(sc004Preview1.body.financialEngineEnabled,false);
     assert.equal((await expenseRequest("POST",sc004Url,{

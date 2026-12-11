@@ -34,6 +34,6 @@ export function DebtPairItems({items,viewerId,showGroup,page,hasNext,href}:{item
 export function DebtGroupActions({groups,actorId,personId,direction}:{groups:{groupId:string;groupName:string;availableMinor:string}[];actorId:string;personId:string;direction:"pay"|"receive"}){
   return <GroupedList label="Thanh toán theo nhóm">{groups.filter(g=>BigInt(g.availableMinor)>0n).map(g=>{
     const q=new URLSearchParams({debtor:direction==="pay"?actorId:personId,creditor:direction==="pay"?personId:actorId});
-    return <NavigationRow key={g.groupId} href={"/groups/"+g.groupId+"/settlements/new?"+q.toString()} title={"Thanh toán · "+g.groupName} value={debtMoney(g.availableMinor)} icon="wallet"/>;
+    return <NavigationRow key={g.groupId} href={"/groups/"+g.groupId+"/settlements/new?"+q.toString()} title={"Thanh toán · "+g.groupName} value={"Có thể thanh toán "+debtMoney(g.availableMinor)} icon="wallet"/>;
   })}</GroupedList>;
 }
