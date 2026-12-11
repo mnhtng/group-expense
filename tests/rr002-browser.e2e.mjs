@@ -471,9 +471,11 @@ async function scenario(engine,project,options,actors){
       startDate:day(-2),endDate:day(-1)},409);
     assert.match(blockedWeekly.error,/lịch Thủ công|kỳ định kỳ/);
     await owner.page.goto(ORIGIN+"/groups/"+groupId+"/manage?section=schedule");
-    await owner.page.getByText("Tạo kỳ thủ công từ lịch cũ").waitFor();
-    await owner.page.getByRole("link",{name:"Tạo kỳ thủ công"}).click();
-    const createButton=owner.page.getByRole("button",{name:"Tạo kỳ thủ công"});
+    const activeSchedule=owner.page.locator('section[aria-labelledby="cycle-schedule-heading"]:visible');
+    await activeSchedule.getByText("Tạo kỳ thủ công từ lịch cũ",{exact:true}).waitFor();
+    assert.equal(await activeSchedule.count(),1,"only one schedule region may be visible");
+    await activeSchedule.getByRole("link",{name:"Tạo kỳ thủ công",exact:true}).click();
+    const createButton=owner.page.locator("#manual-cycle-form:visible").getByRole("button",{name:"Tạo kỳ thủ công",exact:true});
     await createButton.waitFor();
     assert.equal(await owner.page.locator("#manual-cycle-form:visible").getByRole("button",{name:"Tạo kỳ mới"}).getAttribute("aria-expanded"),"true","schedule shortcut expands the form");
     assert.equal(await owner.page.getByText("Khoảng lịch Thủ công",{exact:true}).count(),0,
@@ -605,6 +607,45 @@ async function scenario(engine,project,options,actors){
       draft("RR002 owner-paid dinner",owner.id,other.id,130000),201);
     await must(other,"POST","/api/groups/"+groupId+"/expenses",
       draft("RR002 counterparty-paid groceries",other.id,owner.id,100000),201);
+
+    // UX-06: real browser verifies person-first debt navigation, separate directions,
+    // allocated shares, manager scope, and narrow-screen detail on synthetic data.
+    const ux06Group="/groups/"+groupId;
+    const ux06Money=n=>new Intl.NumberFormat("vi-VN").format(BigInt(n))+" ₫";
+    await other.page.goto(ORIGIN+ux06Group);
+    const spending=other.page.getByRole("region",{name:"Chi tiêu của nhóm"});
+    await spending.getByText("Phần của bạn",{exact:true}).waitFor();
+    assert.ok((await spending.innerText()).includes(ux06Money(130000)));
+    assert.ok((await spending.innerText()).includes(ux06Money(230000)));
+    // Both the group tabs and the main navbar have a "Công nợ" link.
+    // Target the group navigation explicitly, and verify its destination.
+    const groupDebtLink=other.page.getByRole("navigation",{name:"Trong nhóm",exact:true}).getByRole("link",{name:"Công nợ",exact:true});
+    assert.equal(await groupDebtLink.getAttribute("href"),ux06Group+"/debts");
+    await groupDebtLink.click();
+    await other.page.waitForURL(url=>url.pathname===ux06Group+"/debts");
+    const people=other.page.getByRole("region",{name:"Công nợ theo người"});
+    await people.waitFor();
+    assert.ok((await people.innerText()).includes(ux06Money(130000)));
+    assert.equal(await other.page.getByRole("link",{name:"Cả nhóm",exact:true}).count(),0);
+    await people.getByRole("link").filter({hasText:owner.name}).click();
+    const ownSources=other.page.getByRole("region",{name:"Khoản chi liên quan"});
+    await ownSources.getByText("RR002 owner-paid dinner",{exact:true}).waitFor();
+    await noHorizontalOverflow(other.page,project+" UX-04 person detail");
+    await other.page.goto(ORIGIN+ux06Group+"/debts?tab=receive");
+    await people.waitFor();
+    assert.ok((await people.innerText()).includes(ux06Money(100000)));
+    await admin.page.goto(ORIGIN+ux06Group+"/debts?tab=all");
+    await admin.page.getByRole("link",{name:"Cả nhóm",exact:true}).waitFor();
+    const adminPairs=admin.page.getByRole("region",{name:"Công nợ theo người"});
+    await adminPairs.waitFor();
+    assert.ok((await adminPairs.innerText()).includes(ux06Money(130000)));
+    assert.ok((await adminPairs.innerText()).includes(ux06Money(100000)));
+    await admin.page.goto(ORIGIN+ux06Group+"/debts?tab=all&debtor="+encodeURIComponent(other.id)+"&creditor="+encodeURIComponent(owner.id));
+    await admin.page.getByRole("region",{name:"Khoản chi liên quan"}).waitFor();
+    assert.equal(await admin.page.getByRole("link",{name:"Thanh toán",exact:true}).count(),0,"read permission never grants payment for others");
+    await other.page.goto(ORIGIN+ux06Group+"/debts?tab=all&debtor="+encodeURIComponent(owner.id)+"&creditor="+encodeURIComponent(other.id));
+    assert.equal(await other.page.getByRole("region",{name:"Khoản chi liên quan"}).count(),0,"forged manager scope must not open a directed pair");
+    if(project.includes("phone"))await capture(other.page,project,"ux06-person-debts");
 
     // Actual signed-browser stale fingerprint: the owner reads a REVIEW
     // preview, while another original invoice is added before confirmation.
@@ -831,7 +872,7 @@ async function scenario(engine,project,options,actors){
     // Signed sent/received controls remain truly disabled until the
     // group owner enables Financial Engine, without showing approval UI.
     await owner.page.goto(ORIGIN+detail);
-    await owner.page.getByRole("link",{name:"Trả nợ",exact:true}).click();
+    await owner.page.getByRole("link",{name:"Thanh toán",exact:true}).click();
     await owner.page.waitForURL(url=>url.searchParams.get("view")==="settle");
     await owner.page.getByRole("link",{name:"Trả tiền",exact:true}).click();
     await owner.page.waitForURL(url=>url.searchParams.get("mode")==="cash");
@@ -973,9 +1014,17 @@ async function scenario(engine,project,options,actors){
       assert.deepEqual(lostRows.rows,[{total_minor:"12345"}]);
 
       // Real account-scoped notification reads and an intercepted stale GET.
+      // A cycle_locked card intentionally replaces the producer title with
+      // "Kỳ đã chốt số liệu". Use a real reminder event for the unique
+      // account-scope marker, since reminders preserve their title and body.
       const noticeTitle="RR002 scoped "+randomUUID();
-      await pool.query("SELECT sc009_emit_notice($1,$2,$3,$4,$5,'cycle_locked',$6,'Synthetic notification',$7)",
+      await pool.query("SELECT sc009_emit_notice($1,$2,$3,$4,$5,'cycle_reminder',$6,'Synthetic notification',$7)",
         [groupId,cycleId,owner.id,other.id,"rr002:"+randomUUID(),noticeTitle,detail]);
+      const scopedFeed=await must(owner,"GET","/api/notifications?limit=20");
+      const scopedNotice=scopedFeed.notifications.find(n=>n.title===noticeTitle);
+      assert.ok(scopedNotice,"owner must receive the unique synthetic reminder");
+      assert.equal(scopedNotice.kind,"cycle_reminder");
+      assert.equal(scopedNotice.href,detail);
       const initialNoticeMatcher=url=>new URL(url).pathname==="/api/notifications";
       let releaseInitial;
       const initialGate=new Promise(resolve=>{releaseInitial=resolve;});
@@ -1032,6 +1081,8 @@ async function scenario(engine,project,options,actors){
       await offlineContext.addCookies(await other.context.cookies(ORIGIN));
       await offlinePage.goto(ORIGIN+"/activity");
       const otherFeed=await must(other,"GET","/api/notifications?limit=20");
+      assert.ok(!otherFeed.notifications.some(n=>n.id===scopedNotice.id||n.title===noticeTitle),
+        "a different account must not receive the owner's unique notification");
       await offlinePage.getByText(otherFeed.unreadCount+" chưa đọc",{exact:true}).waitFor();
       assert.equal(await offlinePage.getByText(noticeTitle,{exact:true}).count(),0);
       await offlineContext.clearCookies();
@@ -1121,14 +1172,24 @@ async function scenario(engine,project,options,actors){
     const activated=await toggleOwnerEngine(beforeActivation,true);
     assert.equal(activated.enabled,true);
     try{
+      const pairRegion=user=>user.page.getByRole("region",{name:"Bù nợ của tôi",exact:true});
+      // The parent selector stays disabled through mutation, React transition
+      // and the refreshed pair reads (loadedKey !== readKey). A POST response
+      // alone is NOT a client-side navigation/refresh completion signal.
+      const readySelector=user=>pairRegion(user).locator('select[id="cycle-pair-member"]:enabled');
+      const waitPairReady=async user=>{
+        await readySelector(user).waitFor();
+        assert.equal(await readySelector(user).count(),1,"exactly one ready personal pair selector");
+      };
       const openPair=async(user,counterparty)=>{
         await user.page.goto(ORIGIN+detail+"?view=settle");
         assert.equal((await must(user,'GET','/api/groups/'+groupId+'/settlement-cycle/settings')).effectiveEnabled,true);
-        await user.page.getByLabel('Chọn người').selectOption({label:counterparty.name});
+        await waitPairReady(user);
+        await readySelector(user).selectOption({value:counterparty.id});
       };
       const pairCashPath=apiFor(groupId,cycleId)+'/pair-cash';
       const cashTap=async(user,label)=>{
-        const button=user.page.getByRole('button',{name:label,exact:true});
+        const button=pairRegion(user).getByRole('button',{name:label,exact:true});
         await button.waitFor();
         const response=await observeBrowserPost(user.page,pairCashPath,()=>button.click());
         assert.equal(response.status(),200,'signed money attestation must POST exactly once');
@@ -1138,23 +1199,54 @@ async function scenario(engine,project,options,actors){
       const first=await cashTap(owner,'Đã nhận tiền');
       assert.equal(first.state,'pending','one side cannot discharge either debt');
       assert.ok(BigInt(first.amountMinor)>0n,'the cycle has an actual cash difference');
+      const expectedPendingMoney=new Intl.NumberFormat("vi-VN").format(BigInt(first.amountMinor))+" ₫";
+      // First prove the initiating browser applied the committed response,
+      // including the fresh pending amount. Then wait for all pair reads
+      // and the router.refresh transition to settle before leaving the page.
+      await pairRegion(owner).getByText("Đã gửi yêu cầu mới. Chờ bên đối ứng xác nhận.",{exact:true}).waitFor();
+      await pairRegion(owner).getByText("Chờ xác nhận · "+expectedPendingMoney,{exact:true}).waitFor();
+      await waitPairReady(owner);
       const beforeSecond=await originalBalance(groupId);
+      assert.deepEqual(beforeSecond,startingMoney,"first attestation must leave original ledger and payment entries unchanged");
       assert.equal(beforeSecond.noncash_docs,0);
       assert.equal(beforeSecond.cash_requests,0);
       const pending=await pool.query(
         'SELECT count(*)::int AS n FROM group_settlement_bilateral_cash_intents WHERE group_id=$1 AND status=\'pending\'',
         [groupId]);
       assert.equal(pending.rows[0].n,1);
+      // UX-03 separates the personal pair card from manager-only progress.
+      // Verify the same pending intent in both surfaces, without granting
+      // the ordinary member access to the manager's diagnostic list.
+      // Read the manager projection in another signed tab. In particular,
+      // WebKit can interrupt page.goto on the mutation tab if a streamed
+      // refresh commits the old URL at the same time. Do not retry or ignore
+      // interrupted navigation; leave the mutation page intact.
+      const progressPage=await owner.context.newPage();
+      try{
+        await progressPage.goto(ORIGIN+detail+"?view=progress");
+        const pendingProgress=progressPage.getByRole("region",{name:"Tiến độ quyết toán",exact:true});
+        const pendingDetails=pendingProgress.locator("summary:visible").filter({hasText:/^Thanh toán chờ xác nhận \(1\)$/});
+        await pendingDetails.click();
+        await pendingProgress.getByText("Yêu cầu bù nợ đang chờ chưa làm giảm công nợ gốc.",{exact:true}).waitFor();
+        assert.equal(await pendingProgress.getByText("Yêu cầu thanh toán đang chờ xác nhận chưa làm giảm công nợ gốc.",{exact:true}).count(),0);
+        await noHorizontalOverflow(progressPage,project+" pending manager progress");
+      }finally{await progressPage.close();}
       await openPair(other,owner);
-      const pendingDetails=other.page.getByText("Thanh toán chờ xác nhận (1)",{exact:true});
-      await pendingDetails.click();
-      await other.page.getByText("Yêu cầu bù nợ đang chờ chưa làm giảm công nợ gốc.",{exact:true}).waitFor();
-      assert.equal(await other.page.getByText("Yêu cầu thanh toán đang chờ xác nhận chưa làm giảm công nợ gốc.",{exact:true}).count(),0);
+      const personalPair=other.page.getByRole("region",{name:"Bù nợ của tôi",exact:true});
+      await personalPair.getByText("Công nợ chưa giảm vì khoản đang chờ.",{exact:true}).waitFor();
+      await personalPair.getByText(owner.name+" đã báo thanh toán · Bạn kiểm tra và xác nhận",{exact:true}).waitFor();
+      await personalPair.getByText("Chờ xác nhận · "+expectedPendingMoney,{exact:true}).waitFor();
+      assert.equal(await other.page.getByRole("region",{name:"Tiến độ quyết toán",exact:true}).count(),0);
+      assert.deepEqual(await originalBalance(groupId),beforeSecond,"viewing pending intent cannot mutate financial entries");
       const second=await cashTap(other,'Đã chuyển tiền');
       assert.equal(second.state,'confirmed',
         'second actor attestation applies exact bilateral setoff and real cash atomically');
       assert.equal(second.amountMinor,first.amountMinor,
         'confirmed cash must equal the precise transfer the first actor saw');
+      // Wait for the actual confirmer's route to render the completed state;
+      // do not use a different actor's fresh page as proof of client refresh.
+      await other.page.getByText("Đã quyết toán xong!",{exact:true}).waitFor();
+      assert.equal(await other.page.getByRole("button",{name:"Đã chuyển tiền",exact:true}).count(),0);
       const intentResult=await pool.query(
         'SELECT status,application_id,settlement_id FROM group_settlement_bilateral_cash_intents WHERE group_id=$1',
         [groupId]);
@@ -1179,7 +1271,8 @@ async function scenario(engine,project,options,actors){
       assert.equal(proof.outstandingMinor,'0');
       assert.equal(proof.pendingCashMinor,'0');
       await owner.page.getByRole('link',{name:'Xem tổng kết kỳ'}).click();
-      await owner.page.getByText('✓ Kỳ đã hoàn tất quyết toán.').waitFor();
+      // The check icon is now Lucide SVG, not a literal check character.
+      await owner.page.getByText('Kỳ đã hoàn tất quyết toán.',{exact:true}).waitFor();
       const remaining=await pool.query('SELECT outstanding_minor::text,pending_cash_minor::text FROM bn005_obligation_balances WHERE group_id=$1',[groupId]);
       assert.ok(remaining.rows.every(r=>r.outstanding_minor==='0'&&r.pending_cash_minor==='0'));
       const finished=await originalBalance(groupId);
@@ -1196,8 +1289,14 @@ async function scenario(engine,project,options,actors){
       const totals=await pool.query(`SELECT (SELECT count(*)::int FROM group_settlement_cycle_snapshot_expenses WHERE cycle_id=$1) AS invoices,
         (SELECT count(*)::int FROM group_settlement_cycle_snapshot_obligations WHERE cycle_id=$1) AS debts`,[cycleId]);
       const {invoices,debts}=totals.rows[0];
+      const memberProgress=completedProgress.getByRole("region",{name:"Tiến độ thành viên",exact:true});
+      await memberProgress.waitFor();
+      const progressBar=memberProgress.getByRole("progressbar");
+      await progressBar.waitFor();
+      assert.equal(await progressBar.getAttribute("value"),await progressBar.getAttribute("max"),"completed cycle must show all participating people finished");
+      await completedProgress.getByText("Chi tiết đối soát",{exact:true}).click();
       await completedProgress.getByText(debts+"/"+debts,{exact:true}).waitFor();
-      await completedProgress.getByText("Hóa đơn hoàn tất: "+invoices+"/"+invoices,{exact:true}).waitFor();
+      await completedProgress.getByText("Khoản chi hoàn tất: "+invoices+"/"+invoices,{exact:true}).waitFor();
       await owner.page.goto(ORIGIN+detail+"?view=snapshot");
       await owner.page.getByRole("button",{name:"Xem số liệu",exact:true}).click();
       await owner.page.getByText("Còn phải trả (lúc chốt):",{exact:false}).waitFor();
@@ -1258,7 +1357,7 @@ async function scenario(engine,project,options,actors){
     await collapsedForm.waitFor();
     assert.equal(await collapsedForm.getByRole("button",{name:"Tạo kỳ mới"}).getAttribute("aria-expanded"),"false","creation is collapsed on ordinary entry");
     await collapsedForm.getByRole("button",{name:"Tạo kỳ mới"}).click();
-    const historicForm=owner.page.getByRole("button",{name:"Tạo kỳ thủ công"});
+    const historicForm=collapsedForm.getByRole("button",{name:"Tạo kỳ thủ công",exact:true});
     await historicForm.waitFor();
     assert.equal(await historicForm.isEnabled(),true,
       "the first historic invoice must be selectable without touching the calendar");
@@ -1275,10 +1374,8 @@ async function scenario(engine,project,options,actors){
       const [year,month,dayValue]=iso.split("-");
       return Number(dayValue)+"/"+Number(month)+"/"+year;
     };
-    await owner.page.getByRole("textbox",{name:"Bắt đầu kỳ",exact:true})
-      .first().fill(asDMY(day(-24)));
-    await owner.page.getByRole("textbox",{name:"Ngày cuối cùng của kỳ",exact:true})
-      .first().fill(asDMY(day(-7)));
+    await collapsedForm.getByRole("textbox",{name:"Bắt đầu kỳ",exact:true}).fill(asDMY(day(-24)));
+    await collapsedForm.getByRole("textbox",{name:"Ngày cuối cùng của kỳ",exact:true}).fill(asDMY(day(-7)));
     assert.equal(await historicForm.isEnabled(),true);
     const createResponse=await observeBrowserPost(owner.page,historicalApi,
       ()=>historicForm.click());
@@ -1307,25 +1404,25 @@ async function scenario(engine,project,options,actors){
     await owner.page.getByText(expectedLabel,{exact:true}).waitFor();
     await owner.page.goto(ORIGIN+"/groups/"+historicalGroup+
       "/manage?section=periods");
-    await owner.page.getByRole("button",{name:"Sửa kỳ",exact:true}).click();
-    const editEnd=owner.page.getByRole("textbox",{
-      name:"Ngày cuối cùng của kỳ",exact:true}).last();
+    const activeEditCard=owner.page.locator("#cycle-"+preAnchor.cycle.id+":visible");
+    await activeEditCard.getByRole("button",{name:"Sửa kỳ",exact:true}).click();
+    const editEnd=activeEditCard.getByRole("textbox",{
+      name:"Ngày cuối cùng của kỳ",exact:true});
     assert.equal(await editEnd.inputValue(),asDMY(day(-7)),
       "edit form must show the actual last day, not the exclusive bound");
-    await owner.page.getByRole("textbox",{name:"Bắt đầu kỳ",exact:true})
-      .last().fill(asDMY(day(-23)));
+    await activeEditCard.getByRole("textbox",{name:"Bắt đầu kỳ",exact:true}).fill(asDMY(day(-23)));
     const editResponsePromise=owner.page.waitForResponse(response=>
       response.request().method()==="PATCH"&&
       new URL(response.url()).pathname===
         historicalApi+"/"+preAnchor.cycle.id,{timeout:20000});
-    await owner.page.getByRole("button",{name:"Lưu thay đổi"}).click();
+    await activeEditCard.getByRole("button",{name:"Lưu thay đổi",exact:true}).click();
     const editResponse=await editResponsePromise;
     assert.equal(editResponse.status(),200);
     const modified=await editResponse.json();
     assert.equal(modified.cycle.draftRevision,1);
     assert.equal(modified.cycle.periodStart,day(-23));
     assert.equal(modified.cycle.periodEnd,day(-6));
-    const editedCard=owner.page.locator("#cycle-"+preAnchor.cycle.id);
+    const editedCard=owner.page.locator("#cycle-"+preAnchor.cycle.id+":visible");
     await editedCard.getByText(asDMY(day(-23))+" – "+asDMY(day(-7)),{exact:true}).waitFor();
     await editedCard.getByRole("button",{name:"Chuyển sang chờ kiểm tra",exact:true}).click();
     await editedCard.getByText("Chờ kiểm tra",{exact:true}).first().waitFor();
