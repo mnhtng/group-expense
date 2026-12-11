@@ -615,7 +615,12 @@ async function scenario(engine,project,options,actors){
     await spending.getByText("Phần của bạn",{exact:true}).waitFor();
     assert.ok((await spending.innerText()).includes(ux06Money(130000)));
     assert.ok((await spending.innerText()).includes(ux06Money(230000)));
-    await other.page.getByRole("link",{name:"Công nợ",exact:true}).click();
+    // Both the group tabs and the main navbar have a "Công nợ" link.
+    // Target the group navigation explicitly, and verify its destination.
+    const groupDebtLink=other.page.getByRole("navigation",{name:"Trong nhóm",exact:true}).getByRole("link",{name:"Công nợ",exact:true});
+    assert.equal(await groupDebtLink.getAttribute("href"),ux06Group+"/debts");
+    await groupDebtLink.click();
+    await other.page.waitForURL(url=>url.pathname===ux06Group+"/debts");
     const people=other.page.getByRole("region",{name:"Công nợ theo người"});
     await people.waitFor();
     assert.ok((await people.innerText()).includes(ux06Money(130000)));
