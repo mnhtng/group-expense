@@ -792,6 +792,24 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
     assert.equal(debtorDebts.body.debts[0].direction, "pay");
     assert.equal(debtorDebts.body.debts[0].amountMinor, "55000");
     const B = groupDebts.body.debts.find(x => x.debtorId === otherUser.id);
+    // UX-02: role-scoped reads must protect direct IDs and list endpoints.
+    const memberGroupDebts=await expenseRequest("GET",debtEndpoint,undefined,otherJar);
+    assert.equal(memberGroupDebts.response.status,200);
+    assert.deepEqual(memberGroupDebts.body.debts.map(x=>x.id),[B.id]);
+    const C=groupDebts.body.debts.find(x=>x.debtorId===thirdUser.id);
+    assert.equal((await expenseRequest("GET",`${debtEndpoint}/${C.id}`,undefined,otherJar)).response.status,404);
+    assert.equal((await expenseRequest("GET",`${debtEndpoint}/${B.id}`,undefined,thirdJar)).response.status,404);
+    await pool.query("UPDATE group_members SET role='admin' WHERE group_id=$1 AND user_id=$2",[groupId,thirdUser.id]);
+    try{
+      const adminDebts=await expenseRequest("GET",debtEndpoint,undefined,thirdJar);
+      assert.equal(adminDebts.response.status,200);
+      assert.equal(adminDebts.body.debts.length,2);
+      assert.equal((await expenseRequest("GET",`${debtEndpoint}/${B.id}`,undefined,thirdJar)).response.status,200);
+    }finally{
+      await pool.query("UPDATE group_members SET role='member' WHERE group_id=$1 AND user_id=$2",[groupId,thirdUser.id]);
+    }
+    assert.equal((await expenseRequest("GET",`${debtEndpoint}/${B.id}`,undefined,thirdJar)).response.status,404,
+      "revoked admin must immediately lose access");
     const traced = await expenseRequest("GET", `${debtEndpoint}/${B.id}`, undefined, otherJar);
     assert.equal(traced.response.status, 200);
     assert.equal(traced.body.sources.length, 1);
@@ -896,6 +914,23 @@ test("Next.js HTTP -> Better Auth -> Postgres -> signed session -> logout", { ti
       ...firstPayload,allocations:[{obligationId:source35,amountMinor:"10000"}]},otherJar);
     assert.equal(alteredKey.response.status,409,"request-key payload mismatch");
     const settlementId=made.body.id, settlementDetailUrl=`${settlementUrl}/${settlementId}`;
+    const thirdHistory=await expenseRequest("GET",settlementUrl,undefined,thirdJar);
+    assert.equal(thirdHistory.response.status,200);
+    assert.equal(thirdHistory.body.settlements.some(x=>x.id===settlementId),false);
+    assert.equal((await expenseRequest("GET",settlementDetailUrl,undefined,thirdJar)).response.status,404);
+    assert.equal((await expenseRequest("GET",settlementDetailUrl,undefined,otherJar)).response.status,200);
+    await pool.query("UPDATE group_members SET role='admin' WHERE group_id=$1 AND user_id=$2",[groupId,thirdUser.id]);
+    try{
+      const adminHistory=await expenseRequest("GET",settlementUrl,undefined,thirdJar);
+      assert.equal(adminHistory.response.status,200);
+      assert.equal(adminHistory.body.settlements.some(x=>x.id===settlementId),true);
+      assert.equal((await expenseRequest("GET",settlementDetailUrl,undefined,thirdJar)).response.status,200);
+      assert.equal((await expenseRequest("PATCH",settlementDetailUrl,{action:"confirm"},thirdJar)).response.status,403,
+        "admin read access never grants counterparty confirmation");
+    }finally{
+      await pool.query("UPDATE group_members SET role='member' WHERE group_id=$1 AND user_id=$2",[groupId,thirdUser.id]);
+    }
+    assert.equal((await expenseRequest("GET",settlementDetailUrl,undefined,thirdJar)).response.status,404);
     const before=(await expenseRequest("GET",debtEndpoint)).body.debts
       .find(x=>x.id===source35);
     assert.equal(before.outstandingMinor,"35000","pending must NOT reduce principal");

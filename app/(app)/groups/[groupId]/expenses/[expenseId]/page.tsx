@@ -3,6 +3,7 @@ import {formatDateDMY,formatDateTimeDMY} from "@/lib/date-format";
 import {notFound} from "next/navigation";
 import {requireUser} from "@/lib/auth/session";
 import {getGroupDetails} from "@/lib/groups/service";
+import {getGroupFinancialReadAccess} from "@/lib/groups/financial-read";
 import {canModifyExpense} from "@/lib/expenses/permissions";
 import {getExpense} from "@/lib/expenses/service";
 import {listExpenseDebts} from "@/lib/debts/service";
@@ -16,7 +17,8 @@ export default async function ExpenseDetailPage({params,searchParams}:{params:Pr
   const user=await requireUser();
   const group=await getGroupDetails(groupId,user.id);if(!group)notFound();
   const expense=await getExpense(groupId,expenseId,user.id);if(!expense)notFound();
-  const debts=(await listExpenseDebts(groupId,expenseId,user.id))??[];
+  const access=await getGroupFinancialReadAccess(groupId,user.id);if(!access)notFound();
+  const debts=await listExpenseDebts(groupId,expenseId,user.id);if(!debts)notFound();
   const canEdit=canModifyExpense(expense.createdBy,user.id),completed=Boolean(expense.completedAt);
   const remaining=BigInt(expense.remainingMinor),pending=BigInt(expense.pendingMinor),confirmed=BigInt(expense.confirmedMinor);
   const allSettled=remaining===0n&&pending===0n&&expense.invalidCount===0;
@@ -29,8 +31,8 @@ export default async function ExpenseDetailPage({params,searchParams}:{params:Pr
       <p className="text-muted-foreground">{expense.payerName} đã trả · {formatDateDMY(expense.occurredOn)}</p>
       <p className={`font-medium ${completed||allSettled?"text-money-in":"text-muted-foreground"}`}>{completed?(expense.completionOrigin==="automatic"?"Tự động hoàn tất":"Đã chốt"):allSettled?"Hết nợ · Chờ chốt":pending>0n?"Chờ xác nhận":`Còn nợ ${vnd(expense.remainingMinor)}`}</p></div>
     {!completed&&allSettled&&canEdit&&<CompleteExpenseButton groupId={groupId} expenseId={expenseId} version={expense.version}/>}
-    <SegmentedNav label="Chi tiết khoản chi" items={[{href:base,label:"Chia tiền",active:tab==="split"},{href:base+"?tab=items",label:"Các món",active:tab==="items"},{href:base+"?tab=details",label:"Chi tiết",active:tab==="details"}]}/>
-    {tab==="split"&&(debts.length===0?<EmptyState>Không có khoản cần hoàn trả.</EmptyState>:<GroupedList>
+    <SegmentedNav label="Chi tiết khoản chi" items={[{href:base,label:access.canViewAll?"Chia tiền":"Khoản của tôi",active:tab==="split"},{href:base+"?tab=items",label:"Các món",active:tab==="items"},{href:base+"?tab=details",label:"Chi tiết",active:tab==="details"}]}/>
+    {tab==="split"&&(debts.length===0?<EmptyState>{access.canViewAll?"Không có khoản cần hoàn trả.":"Không có khoản nợ liên quan đến bạn."}</EmptyState>:<GroupedList>
       {debts.map(d=><Link key={d.id} href={`/groups/${groupId}/debts/${d.id}`} className="app-list-row items-start">
         <div className="min-w-0 flex-1"><strong>{d.debtorName}</strong><p className="app-caption mt-1">Trả {d.creditorName}</p>
           <p className="app-caption">{BigInt(d.outstandingMinor)===0n?"Đã xong":BigInt(d.pendingMinor)>0n?"Chờ xác nhận":"Còn nợ"}</p></div>
