@@ -19,6 +19,14 @@ test("group layouts wrap actions and long amounts instead of clipping them",()=>
   const group=read("app/(app)/groups/[groupId]/page.tsx");
   assert.match(shared,/flex flex-wrap items-start justify-between/);
   assert.match(shared,/min-w-0 max-w-full">\{action\}/);
-  assert.match(group,/flex flex-wrap items-center justify-between gap-3/);
+  // UX-05 removes the redundant heading; alignment is not the overflow invariant.
+  assert.match(group,/<div className="flex flex-wrap items-center justify-end gap-3">\s*<ActionLink href=\{base\+"\/expenses\/new"\}/);
+  assert.match(group,/<section aria-label="Chi tiêu của nhóm" className="grid grid-cols-2 gap-3 border-b pb-4">/);
+  for(const field of ["personalShareMinor","groupTotalMinor"]){
+    const line=group.split("\n").find(l=>l.includes("vnd(spending."+field+")"));
+    assert.ok(line,field+" must be present");
+    assert.ok(line.includes('className="min-w-0"'),field+" grid cell must shrink");
+    assert.ok(line.includes("[overflow-wrap:anywhere]"),field+" long amounts must wrap");
+  }
   assert.match(group,/min-w-0 max-w-\[48%\] \[overflow-wrap:anywhere\]/);
 });

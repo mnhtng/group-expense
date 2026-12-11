@@ -2,13 +2,15 @@
 import {AppIcon} from "@/components/ui/app-icon";
 import {NotificationCard} from "@/components/notifications/notification-card";
 import { useRouter } from "next/navigation";
-import {useState} from "react";
+import {useId,useState} from "react";
 import {useNotificationUnread} from "@/components/notifications/notification-unread-provider";
 import type {Notification} from "@/components/notifications/notification-unread-provider";
 export function NotificationInbox(){
   const router=useRouter();
   const {rows,nextCursor,unread,busy,error,mutating,loadingMore,loadMore,markRead,markAll,clearRead}=useNotificationUnread();
   const [confirmClear,setConfirmClear]=useState(false);
+  const [actionsOpen,setActionsOpen]=useState(false);
+  const actionsId=useId();
   async function open(row:Notification){
     if(mutating)return;
     if(!row.readAt&&!await markRead(row.id))return;
@@ -16,12 +18,16 @@ export function NotificationInbox(){
   }
   return <section className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <p className="text-sm text-muted-foreground">{unread===null?"Chưa tải số thông báo":`${unread} chưa đọc`}</p>
-      <div className="flex flex-wrap gap-2">
+      <p role="status" className="sr-only">{unread===null?"Chưa tải số thông báo":`${unread} chưa đọc`}</p>
+      <div className="min-w-0 flex-1"/>
+      <button type="button" aria-label="Thao tác thông báo" aria-expanded={actionsOpen} aria-controls={actionsId} onClick={()=>setActionsOpen(v=>!v)} className="flex size-11 items-center justify-center rounded-xl border"><AppIcon name="more"/></button>
+    </div>
+    <div id={actionsId} hidden={!actionsOpen}>
+      <div className="flex flex-wrap justify-end gap-2">
         <button type="button" disabled={mutating||unread===null||unread===0} onClick={markAll}
           className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3 py-2 text-sm disabled:opacity-50"><AppIcon name="checkAll" size={16}/>Đọc tất cả</button>
         <button type="button" disabled={mutating||busy||unread===null||rows.length===0}
-          onClick={()=>setConfirmClear(true)}
+          onClick={()=>{setConfirmClear(true);setActionsOpen(false);}}
           className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3 py-2 text-sm disabled:opacity-50"><AppIcon name="trash" size={16}/>Xóa đã đọc</button>
       </div>
     </div>

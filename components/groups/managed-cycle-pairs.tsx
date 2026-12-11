@@ -30,7 +30,7 @@ export function ManagedCyclePairs({pairs}:{pairs:ManagedCyclePair[]}){
 /** Read-only manager view: never renders payment mutation controls. */
 export function ManagedCycleCash({pairs,pending,members,historyHref}:{
   pairs:BatchPairPreview[];pending:CyclePendingDetail[]|null;
-  members:{id:string;name:string}[];historyHref:string;
+  members:{id:string;name:string}[];historyHref?:string;
 }){
   const name=(id:string)=>members.find(m=>m.id===id)?.name??"Thành viên";
   return <section aria-label="Trả tiền toàn nhóm" className="app-panel space-y-4">
@@ -52,6 +52,6 @@ export function ManagedCycleCash({pairs,pending,members,historyHref}:{
         <strong className="block tabular-nums break-words">{money(p.amount)}</strong>
         <p className="app-caption">{p.waitingForMe?"Chờ bạn xác nhận trong mục Của tôi":"Chờ "+p.waitingFor+" xác nhận"}</p>
       </article>)}
-    <Link href={historyHref} className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">Lịch sử trả tiền của nhóm</Link>
+    {historyHref&&<Link href={historyHref} className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">Lịch sử trả tiền của nhóm</Link>}
   </section>;
 }

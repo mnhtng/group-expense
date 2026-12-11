@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { pool } from "@/lib/db/pool";
+import {getGroupFinancialReadAccess} from "@/lib/groups/financial-read";
 import type { PoolClient } from "pg";
 import { notifySettlement } from "@/lib/notifications/service";
 import { autoCompleteEligibleExpenses } from "@/lib/expenses/service";
@@ -231,14 +232,11 @@ const selectSettlement=`
     WHERE m.group_id=s.group_id AND m.user_id=$1 AND m.status='active')
 `;
 export async function listGroupSettlements(groupId:string,actorId:string,personalOnly=false):Promise<SettlementRow[]|null> {
-  if(!validUUID(groupId)) return null;
-  const gate=await pool.query(
-    `SELECT 1 FROM group_members m JOIN groups g ON g.id=m.group_id
-     WHERE g.id=$1 AND m.user_id=$2 AND m.status='active' AND g.archived_at IS NULL`,[groupId,actorId]);
-  if(!gate.rowCount)return null;
+  const access=await getGroupFinancialReadAccess(groupId,actorId);
+  if(!access)return null;
   const rows=await pool.query<SettlementRow>(
     selectSettlement+" AND s.group_id=$2 AND (NOT $3::boolean OR s.debtor_id=$1 OR s.creditor_id=$1) ORDER BY (s.status='pending') DESC,s.created_at DESC LIMIT 150",
-    [actorId,groupId,personalOnly],
+    [actorId,groupId,personalOnly||!access.canViewAll],
   );
   return rows.rows;
 }
@@ -252,10 +250,12 @@ export async function listPersonalSettlements(actorId:string):Promise<(Settlemen
 }
 export async function getSettlementDetail(groupId:string,settlementId:string,actorId:string):
   Promise<SettlementDetail|null> {
-  if(!validUUID(groupId)||!validUUID(settlementId))return null;
+  if(!validUUID(settlementId))return null;
+  const access=await getGroupFinancialReadAccess(groupId,actorId);
+  if(!access)return null;
   const row=await pool.query<SettlementRow>(
-    selectSettlement+" AND s.group_id=$2 AND s.id=$3",
-    [actorId,groupId,settlementId],
+    selectSettlement+" AND s.group_id=$2 AND s.id=$3 AND ($4::boolean OR s.debtor_id=$1 OR s.creditor_id=$1)",
+    [actorId,groupId,settlementId,access.canViewAll],
   );
   if(!row.rows[0])return null;
   const allocations=await pool.query<AllocationRow>(
@@ -270,4 +270,24 @@ export async function getSettlementDetail(groupId:string,settlementId:string,act
       FROM settlement_events WHERE settlement_id=$1 ORDER BY recorded_at,id`,[settlementId],
   );
   return {...row.rows[0],allocations:allocations.rows,events:events.rows};
+}
+
+/** Paginated personal payment history, optional exact person/direction/group.
+ * Same membership boundary as ordinary settlement reads; never manager scope. */
+export async function listPersonalSettlementPage(actorId:string,options:{
+  pendingOnly:boolean;counterpartyId?:string;direction?:"pay"|"receive";groupId?:string;page:number;
+}):Promise<{items:(SettlementRow&{groupName:string})[];hasNext:boolean}>{
+  const {pendingOnly,counterpartyId,direction,groupId,page}=options;
+  if((counterpartyId!==undefined&&(!counterpartyId||counterpartyId.length>256||counterpartyId===actorId))||
+    (groupId!==undefined&&!validUUID(groupId))||!Number.isSafeInteger(page)||page<1||page>100000)
+    return {items:[],hasNext:false};
+  const r=await pool.query<SettlementRow&{groupName:string}>(selectSettlement+`
+    AND (s.debtor_id=$1 OR s.creditor_id=$1)
+    AND (NOT $2::boolean OR s.status='pending')
+    AND ($3::text IS NULL OR ($3=s.debtor_id AND s.creditor_id=$1) OR ($3=s.creditor_id AND s.debtor_id=$1))
+    AND ($4::text IS NULL OR ($4='pay' AND s.debtor_id=$1) OR ($4='receive' AND s.creditor_id=$1))
+    AND ($5::uuid IS NULL OR s.group_id=$5)
+    ORDER BY s.created_at DESC,s.id DESC LIMIT 51 OFFSET $6
+  `,[actorId,pendingOnly,counterpartyId??null,direction??null,groupId??null,(page-1)*50]);
+  return {items:r.rows.slice(0,50),hasNext:r.rows.length>50};
 }

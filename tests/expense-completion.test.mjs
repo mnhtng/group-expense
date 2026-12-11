@@ -19,7 +19,7 @@ test("eligible invoices must rank before unsettled invoices in SQL, including ab
   assert.match(service,/progress\."pendingMinor"\)::numeric = 0/);
   assert.match(service,/e\.created_by=\$2 THEN 0/);
   assert.match(service,/THEN 1\s+ELSE 2/);
-  assert.match(service,/ORDER BY[\s\S]+?CASE[\s\S]+?e\.occurred_on DESC, e\.created_at DESC LIMIT 100/);
+  assert.match(service,/ORDER BY[\s\S]+?CASE[\s\S]+?e\.occurred_on DESC, e\.created_at DESC, e\.id DESC LIMIT 100 OFFSET \$3/);
 });
 
 test("completion requires original creator, confirmed zero outstanding, and immutable audit",()=>{

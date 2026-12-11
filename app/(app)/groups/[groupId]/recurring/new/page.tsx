@@ -13,7 +13,7 @@ export default async function NewRecurringPage({params}:{
   if(!group)notFound();
   const members=await listMembers(groupId,user.id);
   return <main className="app-page space-y-5">
-    <PageHeader title="Thêm chi cố định" backHref={`/groups/${groupId}/recurring`} backLabel="Chi cố định"/>
+    <PageHeader title="Thêm chi định kỳ" backHref={`/groups/${groupId}/recurring`} backLabel="Chi định kỳ"/>
     <ExpenseForm groupId={groupId} members={members} recurringMode/>
   </main>;
 }

@@ -31,8 +31,8 @@ export function SettlementRequestForm({groupId,debtId,availableMinor,direction}:
   }
   if(BigInt(availableMinor)===0n)return null;
   return <form onSubmit={submit} className="space-y-3 rounded-2xl border bg-card p-4">
-    <h2 className="font-semibold">{direction==="debtor"?"Thông báo đã trả":"Thông báo đã nhận tiền"}</h2>
-    <p className="text-xs text-muted-foreground">Công nợ chỉ giảm sau khi bên kia xác nhận.</p>
+    <h2 className="font-semibold">{direction==="debtor"?"Đã chuyển tiền":"Đã nhận tiền"}</h2>
+    <p className="text-xs text-muted-foreground">Công nợ chỉ giảm sau khi người còn lại xác nhận.</p>
     <label className="block text-sm">Số tiền (VND)
       <input required inputMode="numeric" pattern="[1-9][0-9]*" value={amount}
         onChange={e=>{setAmount(e.target.value.trim());requestKey.current=null;}}
