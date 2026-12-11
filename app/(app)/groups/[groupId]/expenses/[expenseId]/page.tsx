@@ -33,7 +33,7 @@ export default async function ExpenseDetailPage({params,searchParams}:{params:Pr
     {tab==="split"&&(debts.length===0?<EmptyState>Không có khoản cần hoàn trả.</EmptyState>:<GroupedList>
       {debts.map(d=><Link key={d.id} href={`/groups/${groupId}/debts/${d.id}`} className="app-list-row items-start">
         <div className="min-w-0 flex-1"><strong>{d.debtorName}</strong><p className="app-caption mt-1">Trả {d.creditorName}</p>
-          <p className="app-caption">{BigInt(d.outstandingMinor)===0n?"Đã xong":BigInt(d.pendingMinor)>0n?"Chờ xác nhận":"Chưa trả đủ"}</p></div>
+          <p className="app-caption">{BigInt(d.outstandingMinor)===0n?"Đã xong":BigInt(d.pendingMinor)>0n?"Chờ xác nhận":"Còn nợ"}</p></div>
         <strong className="max-w-[48%] break-words text-right tabular-nums">{vnd(d.outstandingMinor)}</strong>
       </Link>)}
     </GroupedList>)}
@@ -44,7 +44,7 @@ export default async function ExpenseDetailPage({params,searchParams}:{params:Pr
     </article>)}</section>}
     {tab==="details"&&<>
       <section className="app-panel space-y-4"><h2 className="text-xl font-semibold">Số tiền</h2>
-        <dl className="space-y-3">{[["Nợ ban đầu",expense.dueMinor],["Tiền đã xác nhận",expense.confirmedCashMinor],["Đã bù nợ",expense.confirmedSetoffMinor],["Chờ xác nhận",expense.pendingMinor],["Còn nợ",expense.remainingMinor]].map(([label,v])=><div key={label} className="flex justify-between gap-3"><dt className="text-muted-foreground">{label}</dt><dd className="font-semibold tabular-nums">{vnd(v)}</dd></div>)}</dl>
+        <dl className="space-y-3">{[["Số tiền cần hoàn trả ban đầu",expense.dueMinor],["Tiền đã trả (đã xác nhận)",expense.confirmedCashMinor],["Đã bù nợ",expense.confirmedSetoffMinor],["Chờ xác nhận",expense.pendingMinor],["Còn nợ",expense.remainingMinor]].map(([label,v])=><div key={label} className="flex justify-between gap-3"><dt className="text-muted-foreground">{label}</dt><dd className="font-semibold tabular-nums">{vnd(v)}</dd></div>)}</dl>
       </section>
       <section className="app-panel space-y-3"><h2 className="text-xl font-semibold">Thông tin</h2><p>{expense.creatorName} tạo khoản chi.</p>
         {expense.notes&&<p className="whitespace-pre-wrap break-words">{expense.notes}</p>}

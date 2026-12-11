@@ -32,7 +32,7 @@ export default async function GroupPage({params,searchParams}:{
       <GroupedList label="Danh sách khoản chi">{expenses.map(invoice=>{
         const pending=BigInt(invoice.pendingMinor)>0n;
         const paid=BigInt(invoice.remainingMinor)===0n&&!pending;
-        const status=invoice.completedAt?"Đã chốt":pending?"Chờ xác nhận":paid?"Chờ chốt":"Chưa trả đủ";
+        const status=invoice.completedAt?"Đã chốt":pending?"Chờ xác nhận":paid?"Chờ chốt":"Còn nợ";
         return <Link key={invoice.id} href={`${base}/expenses/${invoice.id}`} className="app-list-row items-start">
           <div className="min-w-0 flex-1 space-y-1">
             <strong className="block break-words text-lg">{invoice.title}</strong>

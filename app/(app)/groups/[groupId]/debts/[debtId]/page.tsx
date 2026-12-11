@@ -63,9 +63,9 @@ export default async function DebtDetailPage({ params, searchParams }: {
     {view==="details"&&<>
     <section className="app-panel">
       <dl className="grid grid-cols-2 gap-3 border-t pt-4 text-sm">
-        <div><dt className="text-xs text-muted-foreground">Nợ gốc</dt>
+        <div><dt className="text-xs text-muted-foreground">Số tiền ban đầu</dt>
           <dd className="mt-1 font-semibold tabular-nums">{vnd(debt.amountMinor)}</dd></div>
-        <div><dt className="text-xs text-muted-foreground">Đã xử lý (tổng)</dt>
+        <div><dt className="text-xs text-muted-foreground">Tổng nợ đã giảm</dt>
           <dd className="mt-1 font-semibold tabular-nums">{vnd(debt.confirmedMinor)}</dd></div>
         <div><dt className="text-xs text-muted-foreground">Đã chuyển tiền</dt>
           <dd className="mt-1 font-semibold tabular-nums">{vnd(debt.confirmedCashMinor)}</dd></div>
@@ -73,7 +73,7 @@ export default async function DebtDetailPage({ params, searchParams }: {
           <dd className="mt-1 font-semibold tabular-nums">{vnd(debt.confirmedSetoffMinor)}</dd></div>
         <div><dt className="text-xs text-muted-foreground">Chờ xác nhận</dt>
           <dd className="mt-1 font-semibold tabular-nums">{vnd(debt.pendingMinor)}</dd></div>
-        <div><dt className="text-xs text-muted-foreground">Có thể thanh toán</dt>
+        <div><dt className="text-xs text-muted-foreground">Có thể trả thêm</dt>
           <dd className="mt-1 font-semibold tabular-nums">{vnd(debt.availableMinor)}</dd></div>
       </dl>
       <p className="border-t pt-3 text-xs text-muted-foreground">
@@ -99,7 +99,7 @@ export default async function DebtDetailPage({ params, searchParams }: {
     </>}
     {view==="history"&&<>
     {setoffs.length>0 && <section className="space-y-3">
-      <h2 className="text-lg font-semibold">Chứng từ bù nợ ({setoffs.length})</h2>
+      <h2 className="text-lg font-semibold">Chi tiết bù nợ ({setoffs.length})</h2>
       {setoffs.map(entry=><div key={entry.applicationId}
         className="space-y-1 rounded-xl border bg-card p-4 text-sm">
         <p className="font-semibold">Đã bù nợ · {vnd(entry.amountMinor)}</p>

@@ -44,5 +44,5 @@ test("debt detail shows exact item sources and repayment allocations", () => {
   assert.match(detail, /payments\.map/);
   assert.match(detail, /status === "confirmed"/);
   assert.match(detail, /Chưa trừ khỏi công nợ/);
-  assert.match(detail, /Có thể thanh toán/);
+  assert.match(detail, /Có thể trả thêm/);
 });

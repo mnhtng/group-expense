@@ -16,11 +16,11 @@ export default async function GroupDebtsPage({params,searchParams}:{params:Promi
   return <main className="app-page space-y-6">
     <PageHeader title="Công nợ" context={group.name} backHref={base} backLabel="Nhóm" action={<ActionLink href={base+"/settlements/new"}>Trả tiền</ActionLink>}/>
     <SegmentedNav label="Loại công nợ" items={[
-      {href:base+"/debts",label:"Bạn trả",active:tab==="pay"},
-      {href:base+"/debts?tab=receive",label:"Bạn nhận",active:tab==="receive"},
+      {href:base+"/debts",label:"Cần trả",active:tab==="pay"},
+      {href:base+"/debts?tab=receive",label:"Cần nhận",active:tab==="receive"},
       {href:base+"/debts?tab=all",label:"Cả nhóm",active:tab==="all"},
     ]}/>
-    <div className="space-y-2 py-2"><p className="text-muted-foreground">{tab==="pay"?"Cần trả":tab==="receive"?"Được nhận":"Còn nợ trong nhóm"}</p>
+    <div className="space-y-2 py-2"><p className="text-muted-foreground">{tab==="pay"?"Cần trả":tab==="receive"?"Cần nhận":"Còn nợ trong nhóm"}</p>
       <p className={`app-money ${tab==="pay"?"text-money-out":tab==="receive"?"text-money-in":""}`}>
         {vnd(tab==="pay"?totals.myPayableMinor:tab==="receive"?totals.myReceivableMinor:totals.outstandingMinor)}</p></div>
     {rows.length===0?<EmptyState>Không còn khoản nào.</EmptyState>:<section className="space-y-3" aria-label="Các khoản nợ">

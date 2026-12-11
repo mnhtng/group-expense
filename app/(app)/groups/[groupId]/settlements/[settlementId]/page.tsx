@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/auth/session";
 import { getSettlementDetail } from "@/lib/settlements/service";
 import { SettlementActions } from "@/components/settlements/settlement-actions";
 const vnd=(n:string)=>new Intl.NumberFormat("vi-VN").format(BigInt(n))+" ₫";
-const labels={pending:"Chờ xác nhận",confirmed:"Đã xác nhận",rejected:"Đã từ chối",cancelled:"Đã hủy"};
+const labels={pending:"Chờ xác nhận",confirmed:"Đã hoàn tất",rejected:"Đã từ chối",cancelled:"Đã hủy"};
 export default async function SettlementPage({params,searchParams}:{
   params:Promise<{groupId:string;settlementId:string}>;
   searchParams:Promise<{view?:string}>;
@@ -23,7 +23,7 @@ export default async function SettlementPage({params,searchParams}:{
   const color = outgoing ? "text-money-out" : incoming ? "text-money-in" : "text-foreground";
   const sign = outgoing ? "−" : incoming ? "+" : "";
   const eventLabel:Record<string,string>={
-    created:"Tạo yêu cầu",confirmed:"Xác nhận hoàn trả",
+    created:"Tạo yêu cầu",confirmed:"Xác nhận thanh toán",
     rejected:"Từ chối",cancelled:"Hủy yêu cầu",
   };
   const canConfirm=result.status==="pending" && result.initiatedBy!==user.id &&
@@ -32,7 +32,7 @@ export default async function SettlementPage({params,searchParams}:{
   return <main className="app-page space-y-5">
     <PageHeader title={`${result.debtorName} trả ${result.creditorName}`} backHref={`/groups/${groupId}/settlements`} backLabel="Lịch sử trả tiền"/>
     <header className="rounded-2xl border bg-card p-5">
-      <p className="text-sm text-muted-foreground">{labels[result.status]}</p>
+      <p className="text-sm text-muted-foreground">{result.status==="pending"?(canConfirm?"Chờ bạn xác nhận":canCancel?`Chờ ${outgoing?result.creditorName:result.debtorName} xác nhận`:labels.pending):labels[result.status]}</p>
       <p className={`mt-3 text-3xl font-bold tabular-nums ${color}`}>
         {sign}{vnd(result.amountMinor)}
       </p>
@@ -50,7 +50,7 @@ export default async function SettlementPage({params,searchParams}:{
     ]}/>
     {view==="confirm"&&<>
     {result.status==="pending"&&<p className="rounded-xl bg-muted p-3 text-sm">
-      Chờ bên kia xác nhận. Công nợ chưa thay đổi.
+      {canConfirm?"Xác nhận khi bạn đã thực sự chuyển hoặc nhận tiền.":canCancel?"Người còn lại chưa xác nhận.":"Đang chờ xác nhận của người liên quan."} Công nợ chưa thay đổi.
     </p>}
     {(canConfirm||canCancel)&&<SettlementActions groupId={groupId} settlementId={settlementId}
       canConfirm={canConfirm} canCancel={canCancel}
