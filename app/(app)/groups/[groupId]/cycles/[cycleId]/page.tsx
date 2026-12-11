@@ -3,6 +3,7 @@ import {createHash} from "node:crypto";
 import {notFound} from "next/navigation";
 import {requireUser} from "@/lib/auth/session";
 import {getMemberRole,getGroupDetails,listMembers} from "@/lib/groups/service";
+import {getGroupFinancialReadAccess} from "@/lib/groups/financial-read";
 import {getSettlementSettings} from "@/lib/settlement-cycles/settings";
 import {getSettlementCycleById} from "@/lib/settlement-cycles/lifecycle";
 import {readCycleSources} from "@/lib/settlement-cycles/ui-read";
@@ -45,6 +46,7 @@ export default async function CycleDetailPage({params,searchParams}:{
   const scopeSuffix=groupScope?"&scope=all":"";
   const managedCash=locked&&view==="settle"&&!selected.settlementCompletedAt&&mode==="cash"&&groupScope
     ?await listCycleBatchRepayments(groupId,cycleId,user.id).catch(()=>null):null;
+  const groupHistoryAccess=groupScope&&mode==="cash"?await getGroupFinancialReadAccess(groupId,user.id):null;
   const panel=q.panel==="disputes"||q.panel==="history"?q.panel:"report";
   return <main className="app-page space-y-6">
     <PageHeader title={!settings.canManage&&view==="sources"?"Khoản của tôi":titles[view]} context={group.name} backHref={view==="overview"?`/groups/${groupId}/cycles?tab=${selected.settlementCompletedAt?"completed":"active"}`:base} backLabel={view==="overview"?"Các kỳ":"Quyết toán"}/>
@@ -111,7 +113,7 @@ export default async function CycleDetailPage({params,searchParams}:{
     {locked&&view==="settle"&&!selected.settlementCompletedAt&&<>
       <SegmentedNav documentNavigation label="Cách trả nợ" items={[{href:settleBase+scopeSuffix,label:"Bù nợ",active:mode==="bilateral"},{href:settleBase+"&mode=cash"+scopeSuffix,label:"Trả tiền",active:mode==="cash"}]}/>
       {settings.canManage&&<SegmentedNav documentNavigation label={mode==="cash"?"Phạm vi trả tiền":"Phạm vi bù nợ"} items={[{href:modeBase,label:"Của tôi",active:!groupScope},{href:modeBase+"&scope=all",label:"Toàn nhóm",active:groupScope}]}/>}
-      {groupScope?(mode==="cash"?(managedCash?<ManagedCycleCash pairs={managedCash.pairs} pending={progress?.pendingDetails.filter(row=>row.kind==="cash")??null} members={members.map(x=>({id:x.id,name:x.name}))} historyHref={`/groups/${groupId}/settlements`}/>:<p role="alert">Không tải được khoản trả tiền toàn nhóm.</p>):progress?<ManagedCyclePairs pairs={progress.managedPairs}/>:<p role="alert">Không tải được công nợ toàn nhóm.</p>):<SettlementCycleFinancePanel groupId={groupId} cycleId={cycleId} currentUserId={user.id} currentUserName={me} counterparts={people} serverRevision={createHash("sha256").update(JSON.stringify({progress,enabled:settings.effectiveEnabled})).digest("hex")}
+      {groupScope?(mode==="cash"?(managedCash?<ManagedCycleCash pairs={managedCash.pairs} pending={progress?.pendingDetails.filter(row=>row.kind==="cash")??null} members={members.map(x=>({id:x.id,name:x.name}))} historyHref={groupHistoryAccess?.canViewAll?`/groups/${groupId}/settlements?scope=all`:undefined}/>:<p role="alert">Không tải được khoản trả tiền toàn nhóm.</p>):progress?<ManagedCyclePairs pairs={progress.managedPairs}/>:<p role="alert">Không tải được công nợ toàn nhóm.</p>):<SettlementCycleFinancePanel groupId={groupId} cycleId={cycleId} currentUserId={user.id} currentUserName={me} counterparts={people} serverRevision={createHash("sha256").update(JSON.stringify({progress,enabled:settings.effectiveEnabled})).digest("hex")}
         requestedEnabled={settings.requestedEnabled} bilateralEnabled={settings.requestedBilateralNetting} financialEngineEnabled={settings.effectiveEnabled} mode={mode}/>}
     </>}
     {locked&&view==="check"&&source&&<>
