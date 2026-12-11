@@ -245,7 +245,7 @@ export function PushSettings() {
   const denied = permission === "denied";
 
   return <section className="space-y-3 rounded-2xl border bg-card p-4">
-    <h2 className="text-lg font-semibold">Thông báo đẩy</h2>
+    <h2 className="text-lg font-semibold">Thông báo trên thiết bị</h2>
     {loading && <p className="text-sm text-muted-foreground">Đang kiểm tra thông báo...</p>}
 
     {!loading && reason === "ios-install" && <div className="space-y-2 text-sm text-muted-foreground">
@@ -302,7 +302,7 @@ export function PushSettings() {
           Đang chuẩn bị dịch vụ thông báo...
         </p>}
       </div>}
-      <p className="text-xs text-muted-foreground">Thiết bị đã đăng ký: {config.devices}</p>
+      <details className="text-xs text-muted-foreground"><summary className="cursor-pointer py-2">Chi tiết thiết bị</summary><p>Thiết bị đã đăng ký: {config.devices}</p></details>
     </>}
 
     {!loading && environment?.brave && reason === null &&

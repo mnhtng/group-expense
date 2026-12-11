@@ -1016,6 +1016,7 @@ async function scenario(engine,project,options,actors){
       try{
         await offlinePage.evaluate(()=>window.dispatchEvent(new Event("focus")));
         await Promise.race([staleSeen,sleep(10000).then(()=>{throw Error("stale feed not intercepted");})]);
+        await offlinePage.getByRole("button",{name:"Thao tác thông báo",exact:true}).click();
         await offlinePage.getByRole("button",{name:"Đọc tất cả",exact:true}).click();
         // All feed GETs are held; the mutation response itself must update
         // both counters before any subsequent list refresh can complete.
