@@ -606,6 +606,40 @@ async function scenario(engine,project,options,actors){
     await must(other,"POST","/api/groups/"+groupId+"/expenses",
       draft("RR002 counterparty-paid groceries",other.id,owner.id,100000),201);
 
+    // UX-06: real browser verifies person-first debt navigation, separate directions,
+    // allocated shares, manager scope, and narrow-screen detail on synthetic data.
+    const ux06Group="/groups/"+groupId;
+    const ux06Money=n=>new Intl.NumberFormat("vi-VN").format(BigInt(n))+" ₫";
+    await other.page.goto(ORIGIN+ux06Group);
+    const spending=other.page.getByRole("region",{name:"Chi tiêu của nhóm"});
+    await spending.getByText("Phần của bạn",{exact:true}).waitFor();
+    assert.ok((await spending.innerText()).includes(ux06Money(130000)));
+    assert.ok((await spending.innerText()).includes(ux06Money(230000)));
+    await other.page.getByRole("link",{name:"Công nợ",exact:true}).click();
+    const people=other.page.getByRole("region",{name:"Công nợ theo người"});
+    await people.waitFor();
+    assert.ok((await people.innerText()).includes(ux06Money(130000)));
+    assert.equal(await other.page.getByRole("link",{name:"Cả nhóm",exact:true}).count(),0);
+    await people.getByRole("link").filter({hasText:owner.name}).click();
+    const ownSources=other.page.getByRole("region",{name:"Khoản chi liên quan"});
+    await ownSources.getByText("RR002 owner-paid dinner",{exact:true}).waitFor();
+    await noHorizontalOverflow(other.page,project+" UX-04 person detail");
+    await other.page.goto(ORIGIN+ux06Group+"/debts?tab=receive");
+    await people.waitFor();
+    assert.ok((await people.innerText()).includes(ux06Money(100000)));
+    await admin.page.goto(ORIGIN+ux06Group+"/debts?tab=all");
+    await admin.page.getByRole("link",{name:"Cả nhóm",exact:true}).waitFor();
+    const adminPairs=admin.page.getByRole("region",{name:"Công nợ theo người"});
+    await adminPairs.waitFor();
+    assert.ok((await adminPairs.innerText()).includes(ux06Money(130000)));
+    assert.ok((await adminPairs.innerText()).includes(ux06Money(100000)));
+    await admin.page.goto(ORIGIN+ux06Group+"/debts?tab=all&debtor="+encodeURIComponent(other.id)+"&creditor="+encodeURIComponent(owner.id));
+    await admin.page.getByRole("region",{name:"Khoản chi liên quan"}).waitFor();
+    assert.equal(await admin.page.getByRole("link",{name:"Thanh toán",exact:true}).count(),0,"read permission never grants payment for others");
+    await other.page.goto(ORIGIN+ux06Group+"/debts?tab=all&debtor="+encodeURIComponent(owner.id)+"&creditor="+encodeURIComponent(other.id));
+    assert.equal(await other.page.getByRole("region",{name:"Khoản chi liên quan"}).count(),0,"forged manager scope must not open a directed pair");
+    if(project.includes("phone"))await capture(other.page,project,"ux06-person-debts");
+
     // Actual signed-browser stale fingerprint: the owner reads a REVIEW
     // preview, while another original invoice is added before confirmation.
     await owner.page.goto(ORIGIN+detail);
@@ -831,7 +865,7 @@ async function scenario(engine,project,options,actors){
     // Signed sent/received controls remain truly disabled until the
     // group owner enables Financial Engine, without showing approval UI.
     await owner.page.goto(ORIGIN+detail);
-    await owner.page.getByRole("link",{name:"Trả nợ",exact:true}).click();
+    await owner.page.getByRole("link",{name:"Thanh toán",exact:true}).click();
     await owner.page.waitForURL(url=>url.searchParams.get("view")==="settle");
     await owner.page.getByRole("link",{name:"Trả tiền",exact:true}).click();
     await owner.page.waitForURL(url=>url.searchParams.get("mode")==="cash");
@@ -1196,8 +1230,14 @@ async function scenario(engine,project,options,actors){
       const totals=await pool.query(`SELECT (SELECT count(*)::int FROM group_settlement_cycle_snapshot_expenses WHERE cycle_id=$1) AS invoices,
         (SELECT count(*)::int FROM group_settlement_cycle_snapshot_obligations WHERE cycle_id=$1) AS debts`,[cycleId]);
       const {invoices,debts}=totals.rows[0];
+      const memberProgress=completedProgress.getByRole("region",{name:"Tiến độ thành viên",exact:true});
+      await memberProgress.waitFor();
+      const progressBar=memberProgress.getByRole("progressbar");
+      await progressBar.waitFor();
+      assert.equal(await progressBar.getAttribute("value"),await progressBar.getAttribute("max"),"completed cycle must show all participating people finished");
+      await completedProgress.getByText("Chi tiết đối soát",{exact:true}).click();
       await completedProgress.getByText(debts+"/"+debts,{exact:true}).waitFor();
-      await completedProgress.getByText("Hóa đơn hoàn tất: "+invoices+"/"+invoices,{exact:true}).waitFor();
+      await completedProgress.getByText("Khoản chi hoàn tất: "+invoices+"/"+invoices,{exact:true}).waitFor();
       await owner.page.goto(ORIGIN+detail+"?view=snapshot");
       await owner.page.getByRole("button",{name:"Xem số liệu",exact:true}).click();
       await owner.page.getByText("Còn phải trả (lúc chốt):",{exact:false}).waitFor();
