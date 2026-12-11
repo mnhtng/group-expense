@@ -64,13 +64,14 @@ test("completed setoff list badge is grounded in a committed noncash document",(
   assert.match(projection,/hasCompletedSetoff/);
   assert.match(projection,/preview\.completedSetoff/);
   assert.match(ui,/aria-label=\{s\.pairSettled/);
-  assert.match(ui,/Đã trả "\+money\(s\.cashPaidMinor\)/);
+  assert.match(ui,/pairHeadline\(s,me/);
+  assert.match(projection,/s\.hasCashHistory\?"Đã trả"/);
   assert.match(ui,/Đã cấn trừ \{money\(completed\.amountMinor\)\} mỗi chiều/);
   assert.match(preview,/cashStatus:/);
   assert.match(preview,/confirmedCashMinor/);
   assert.match(projection,/pairSettled/);
   assert.match(projection,/cashPaidMinor/);
-  assert.match(ui,/Còn \{name\(s\.debtorId\)\} trả/);
+  assert.match(ui,/headline\.label/);
   assert.match(ui,/if\(aDone!==bDone\)return aDone\?1:-1/);
 });
 test("mobile UI remains readable, no technical identifiers or duplicate explanatory panels",()=>{
