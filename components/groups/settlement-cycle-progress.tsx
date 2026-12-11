@@ -1,6 +1,7 @@
 import type {CycleProgress} from "@/lib/settlement-cycles/reconciliation";
 import {ActionLink} from "@/components/ui/app-screen";
 import {ManagedCyclePairs} from "@/components/groups/managed-cycle-pairs";
+import {CycleProgressDisclosure} from "@/components/groups/cycle-progress-disclosure";
 import {summarizeMemberProgress} from "@/lib/settlement-cycles/progress-ux";
 
 const money=(v:string)=>new Intl.NumberFormat("vi-VN").format(BigInt(v))+" ₫";
@@ -100,7 +101,7 @@ export function SettlementCycleProgress({progress:p,base,userId,enabled,canManag
     {hasPendingCash&&<p className="app-caption">Thanh toán một chiều đang chờ xác nhận giữ chỗ số tiền yêu cầu nhưng chưa làm giảm công nợ gốc.</p>}
     {hasPendingBilateral&&<p className="app-caption">Đề xuất bù nợ chưa làm giảm hoặc giữ chỗ công nợ gốc. Khi xác nhận, hệ thống kiểm tra lại số dư và ghi nhận bù trừ cùng tiền thực tế trong một giao dịch.</p>}
     </details>
-    <details className="rounded-xl border p-3"><summary className="cursor-pointer text-sm font-semibold">Xem công nợ toàn nhóm</summary><div className="mt-3"><ManagedCyclePairs pairs={p.managedPairs}/></div></details>
+    <CycleProgressDisclosure label="Xem công nợ toàn nhóm"><ManagedCyclePairs pairs={p.managedPairs}/></CycleProgressDisclosure>
     {p.pairs.length>0&&<details className="rounded-xl border p-3">
       <summary className="cursor-pointer text-sm font-semibold">Các cặp còn công nợ ({p.pairs.length})</summary>
       <ul className="mt-3 divide-y">

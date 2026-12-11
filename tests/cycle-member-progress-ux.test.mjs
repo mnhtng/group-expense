@@ -27,3 +27,15 @@ test("member projection is manager-gated, unpaginated and separate from closure"
   assert.match(ui,/Chi tiết đối soát/);
   assert.match(ui,/Tiến độ thành viên/);
 });
+
+test("group debt disclosure keeps React state and its read-only subtree mounted",()=>{
+  const panel=readFileSync("components/groups/settlement-cycle-progress.tsx","utf8");
+  const disclosure=readFileSync("components/groups/cycle-progress-disclosure.tsx","utf8");
+  assert.match(panel,/<CycleProgressDisclosure label="Xem công nợ toàn nhóm"><ManagedCyclePairs/);
+  assert.match(disclosure,/useState\(false\)/);
+  assert.match(disclosure,/aria-expanded=\{open\}/);
+  assert.match(disclosure,/aria-controls=\{contentId\}/);
+  assert.match(disclosure,/hidden=\{!open\}/);
+  assert.match(disclosure,/\{children\}/);
+  assert.doesNotMatch(disclosure,/open\s*&&\s*\{children\}/);
+});
